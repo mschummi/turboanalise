@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>TurboAnálise | TurboTráfego</title>
+<meta name="description" content="Análise de desempenho do site para anúncios, conversão e SEO. Uma ferramenta TurboTráfego.">
+<meta property="og:title" content="TurboAnálise | Análise de desempenho do seu site">
+<meta property="og:description" content="Veja se o seu site está preparado para transformar anúncios em clientes.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%231A1A1A%22/%3E%3Ctext x=%2216%22 y=%2223%22 font-size=%2219%22 font-family=%22Arial Black,sans-serif%22 text-anchor=%22middle%22 fill=%22%23B8860B%22%3ET%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chau+Philomene+One&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --preto:#1A1A1A; --preto2:#111111; --cartao:#222222; --linha:#333333;
+  --ouro:#B8860B; --ouro-claro:#D4AF6A; --branco:#FFFFFF; --cinza:#A8A8A8;
+  --ok:#3FB37F; --aviso:#E0A526; --falha:#E25555; --incerto:#7D8590;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--preto);color:var(--branco);font-family:Inter,system-ui,sans-serif;font-size:16px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:var(--ouro-claro)}
+.tit{font-family:'Chau Philomene One',Inter,sans-serif;text-transform:uppercase;letter-spacing:.02em;line-height:1.1}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+header.top{border-bottom:1px solid var(--linha);background:var(--preto2)}
+header.top .wrap{display:flex;align-items:center;justify-content:space-between;height:64px}
+.logo{font-family:'Chau Philomene One',sans-serif;font-size:22px;text-decoration:none;color:var(--branco);letter-spacing:.03em}
+.logo b{color:var(--ouro);font-weight:400}
+.tag{font-size:12px;color:var(--cinza);border:1px solid var(--linha);padding:4px 10px;border-radius:99px;text-transform:uppercase;letter-spacing:.08em}
+.btn{display:inline-flex;align-items:center;gap:8px;background:var(--ouro);color:var(--preto);border:0;border-radius:10px;padding:14px 22px;font:600 15px Inter,sans-serif;cursor:pointer;text-decoration:none;transition:background .15s}
+.btn:hover{background:var(--ouro-claro)}
+.btn.sec{background:transparent;color:var(--branco);border:1px solid var(--linha)}
+.btn.sec:hover{border-color:var(--ouro)}
+.oculto{display:none!important}
+
+/* início */
+.hero{padding:80px 0 60px;text-align:center}
+.hero h1{font-size:clamp(34px,6vw,58px);max-width:820px;margin:0 auto 18px}
+.hero h1 span{color:var(--ouro)}
+.hero p{color:var(--cinza);max-width:620px;margin:0 auto 34px;font-size:18px}
+form.analisar{display:flex;gap:10px;max-width:620px;margin:0 auto;flex-wrap:wrap}
+form.analisar input{flex:1;min-width:220px;background:var(--cartao);border:1px solid var(--linha);color:var(--branco);border-radius:10px;padding:14px 16px;font:16px Inter,sans-serif;outline:none}
+form.analisar input:focus{border-color:var(--ouro)}
+.erro{color:var(--falha);margin-top:14px;font-size:14px}
+.pilares{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:60px;text-align:left}
+.pilar{background:var(--cartao);border:1px solid var(--linha);border-radius:12px;padding:18px}
+.pilar strong{display:block;color:var(--ouro-claro);margin-bottom:4px;font-size:14px}
+.pilar span{color:var(--cinza);font-size:13px}
+
+/* progresso */
+.progresso{padding:90px 0;max-width:520px;margin:0 auto}
+.progresso h2{font-size:30px;text-align:center;margin-bottom:6px}
+.progresso .dom{text-align:center;color:var(--ouro-claro);margin-bottom:28px}
+.barra{height:6px;background:var(--cartao);border-radius:99px;overflow:hidden;margin-bottom:26px}
+.barra i{display:block;height:100%;width:0;background:var(--ouro);transition:width .6s}
+.passos li{list-style:none;padding:8px 0;color:var(--incerto);display:flex;gap:10px;align-items:center;font-size:15px}
+.passos li.feito{color:var(--branco)}
+.passos li.feito::before{content:'✓';color:var(--ok)}
+.passos li.atual{color:var(--ouro-claro)}
+.passos li::before{content:'○';width:16px}
+.passos li.atual::before{content:'●'}
+.nota-tempo{text-align:center;color:var(--cinza);font-size:13px;margin-top:18px}
+
+/* relatório */
+.rel-topo{padding:44px 0 30px;display:grid;grid-template-columns:1fr auto;gap:30px;align-items:center}
+.rel-topo .sub{color:var(--cinza);font-size:14px;text-transform:uppercase;letter-spacing:.1em}
+.rel-topo h1{font-size:clamp(30px,5vw,48px);margin:6px 0 10px;word-break:break-word}
+.rel-topo .ver{font-size:18px;max-width:560px}
+.rel-topo .meta{color:var(--cinza);font-size:13px;margin-top:10px}
+.anel{position:relative;width:180px;height:180px}
+.anel svg{transform:rotate(-90deg)}
+.anel .num{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.anel .num b{font-family:'Chau Philomene One',sans-serif;font-size:54px;font-weight:400;line-height:1}
+.anel .num span{color:var(--cinza);font-size:13px}
+.acoes{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.cats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:34px}
+.cat{background:var(--cartao);border:1px solid var(--linha);border-radius:12px;padding:16px;cursor:pointer;text-decoration:none;color:inherit}
+.cat:hover{border-color:var(--ouro)}
+.cat .n{font-family:'Chau Philomene One',sans-serif;font-size:30px}
+.cat .n small{font-size:15px;color:var(--cinza)}
+.cat .t{font-size:14px;font-weight:600;margin-bottom:6px}
+.cat .b{height:4px;background:var(--linha);border-radius:99px;margin-top:8px;overflow:hidden}
+.cat .b i{display:block;height:100%}
+.cat .pc{font-size:12px;color:var(--cinza)}
+section.bloco{margin-bottom:34px}
+section.bloco>h2{font-size:26px;margin-bottom:6px}
+section.bloco>p.desc{color:var(--cinza);margin-bottom:16px;font-size:15px}
+.prio{background:linear-gradient(135deg,#2a2214,#1f1f1f);border:1px solid #4a3a16;border-radius:14px;padding:22px}
+.prio ol{list-style:none;counter-reset:p}
+.prio li{counter-increment:p;display:grid;grid-template-columns:36px 1fr;gap:12px;padding:12px 0;border-top:1px solid #3a3220}
+.prio li:first-child{border-top:0}
+.prio li::before{content:counter(p);width:30px;height:30px;border-radius:50%;background:var(--ouro);color:var(--preto);display:flex;align-items:center;justify-content:center;font-weight:700}
+.prio strong{display:block}
+.prio span{color:#cfc6b3;font-size:14px}
+.lista{background:var(--cartao);border:1px solid var(--linha);border-radius:14px;overflow:hidden}
+.item{border-top:1px solid var(--linha)}
+.item:first-child{border-top:0}
+.item summary{list-style:none;display:grid;grid-template-columns:26px 1fr auto;gap:12px;align-items:start;padding:14px 16px;cursor:pointer}
+.item summary::-webkit-details-marker{display:none}
+.item .ic{width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--preto);margin-top:2px}
+.ic.ok{background:var(--ok)}.ic.aviso{background:var(--aviso)}.ic.falha{background:var(--falha);color:#fff}.ic.incerto{background:var(--incerto);color:#fff}
+.item .tt{font-weight:600;font-size:15px}
+.item .tx{color:var(--cinza);font-size:14px}
+.item .mais{color:var(--ouro-claro);font-size:12px;white-space:nowrap;margin-top:3px}
+.item[open] .mais{opacity:.5}
+.item .det{padding:0 16px 16px 54px;display:grid;gap:8px;font-size:14px}
+.item .det div{background:var(--preto2);border-radius:8px;padding:10px 12px}
+.item .det b{color:var(--ouro-claro);display:block;font-size:12px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:2px}
+.metricas{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+.met{background:var(--cartao);border:1px solid var(--linha);border-radius:10px;padding:12px}
+.met b{font-family:'Chau Philomene One',sans-serif;font-size:24px;font-weight:400;display:block}
+.met span{color:var(--cinza);font-size:12px}
+.tel{width:200px;border:8px solid #000;border-radius:26px;overflow:hidden;box-shadow:0 0 0 1px var(--linha)}
+.tel img{display:block;width:100%}
+.lado{display:grid;grid-template-columns:1fr 200px;gap:24px;align-items:start}
+.cta{background:var(--preto2);border:1px solid var(--ouro);border-radius:16px;padding:34px;text-align:center;margin:44px 0}
+.cta h2{font-size:clamp(26px,4vw,36px);margin-bottom:10px}
+.cta h2 span{color:var(--ouro)}
+.cta p{color:var(--cinza);max-width:560px;margin:0 auto 22px}
+.cta small{display:block;color:var(--cinza);margin-top:14px;font-size:13px}
+footer{border-top:1px solid var(--linha);padding:26px 0 40px;color:var(--cinza);font-size:12px}
+footer p{margin-bottom:6px}
+.legenda{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--cinza);margin-bottom:12px}
+.legenda i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
+@media(max-width:760px){
+  .rel-topo{grid-template-columns:1fr;justify-items:start}
+  .lado{grid-template-columns:1fr}
+  .tel{margin:0 auto}
+  .item .det{padding-left:16px}
+}
+@media print{
+  body{background:#fff;color:#111}
+  header.top,.acoes,.cta .btn,form,.mais{display:none!important}
+  .cat,.lista,.met,.prio,.cta{background:#fff!important;border-color:#ccc!important;color:#111}
+  .prio span,.item .tx,.cat .pc,.met span{color:#444}
+  .item .det{display:grid!important}
+  details>*:not(summary){display:block}
+  .item .det div{background:#f5f5f5}
+  .anel .num span,.rel-topo .sub,.rel-topo .meta{color:#555}
+  section.bloco{break-inside:avoid-page}
+  .item{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="logo" href="https://agencia.turbotrafego.pt/" target="_blank" rel="noopener">TURBO<b>TRÁFEGO</b></a>
+  <span class="tag">TurboAnálise</span>
+</div></header>
+
+<main class="wrap">
+  <!-- INÍCIO -->
+  <div id="v-inicio" class="hero oculto">
+    <h1 class="tit">O seu site está pronto para <span>transformar anúncios em clientes?</span></h1>
+    <p>A TurboAnálise verifica rastreamento de anúncios, formas de contacto, velocidade no telemóvel e SEO, e mostra o que está a fazer perder clientes.</p>
+    <form class="analisar" id="f">
+      <input id="site" type="text" inputmode="url" autocomplete="off" placeholder="endereço do site, ex.: clinica.pt" required>
+      <input id="chave" type="password" placeholder="Chave de acesso" class="oculto">
+      <button class="btn" type="submit">Analisar site</button>
+    </form>
+    <div id="erro" class="erro"></div>
+    <div class="pilares">
+      <div class="pilar"><strong>Rastreamento</strong><span>Meta Pixel, Google Analytics 4, Google Ads e Tag Manager.</span></div>
+      <div class="pilar"><strong>Conversão</strong><span>WhatsApp, telefone, formulários, marcação online e atendimento automático.</span></div>
+      <div class="pilar"><strong>Velocidade</strong><span>Dados reais do Google para telemóvel.</span></div>
+      <div class="pilar"><strong>SEO</strong><span>Títulos, descrição, estrutura, dados de negócio local e indexação.</span></div>
+      <div class="pilar"><strong>Confiança</strong><span>HTTPS, cookies e RGPD, Livro de Reclamações e prova social.</span></div>
+    </div>
+  </div>
+
+  <!-- PROGRESSO -->
+  <div id="v-prog" class="progresso oculto">
+    <h2 class="tit">A analisar</h2>
+    <div class="dom" id="p-dom"></div>
+    <div class="barra"><i id="p-barra"></i></div>
+    <ul class="passos" id="p-passos"></ul>
+    <p class="nota-tempo">Demora entre 20 e 60 segundos. Os dados de velocidade vêm diretamente do Google.</p>
+  </div>
+
+  <!-- RELATÓRIO -->
+  <div id="v-rel" class="oculto"></div>
+</main>
+
+<footer><div class="wrap" id="rodape">
+  <p>TurboAnálise é uma ferramenta da <a href="https://agencia.turbotrafego.pt/" target="_blank" rel="noopener">TurboTráfego</a>. A análise usa apenas informação pública do site e dados do Google PageSpeed Insights, recolhidos de forma automática na data indicada.</p>
+  <p>As notas são indicativas e servem para orientar melhorias. Não garantem posições no Google nem resultados de campanhas.</p>
+  <p>Para remover um relatório ou deixar de receber análises: <a href="mailto:comercial@turbotrafego.pt?subject=Remover%20TurboAn%C3%A1lise">comercial@turbotrafego.pt</a></p>
+</div></footer>
+
+<script>
+// ================= CONFIGURAÇÃO =================
+const CONFIG = {
+  API: 'https://turboanalise-api.SEU-SUBDOMINIO.workers.dev', // URL do Cloudflare Worker
+  WHATSAPP: '351928406024',
+  SITE_AGENCIA: 'https://agencia.turbotrafego.pt/',
+};
+// =================================================
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const virg = (n, d = 1) => Number(n).toFixed(d).replace('.', ',');
+const cor = (n) => (n == null ? 'var(--incerto)' : n >= 8 ? 'var(--ok)' : n >= 5 ? 'var(--aviso)' : 'var(--falha)');
+function mostrar(id) { ['v-inicio', 'v-prog', 'v-rel'].forEach((v) => $('#' + v).classList.toggle('oculto', v !== id)); window.scrollTo(0, 0); }
+function guardarChave(k) { try { localStorage.setItem('ta_k', k); } catch {} }
+function lerChave() { try { return localStorage.getItem('ta_k') || ''; } catch { return ''; } }
+
+const PASSOS = ['A ligar ao site', 'A ler o conteúdo da página', 'A procurar Pixel, Analytics e Google Ads', 'A verificar WhatsApp, formulários e marcações', 'A medir a velocidade no telemóvel (Google)', 'A verificar SEO e dados de negócio local', 'A verificar segurança e RGPD', 'A preparar o relatório'];
+let tempo;
+function iniciarProgresso(dom) {
+  mostrar('v-prog');
+  $('#p-dom').textContent = dom;
+  $('#p-passos').innerHTML = PASSOS.map((p) => `<li>${p}</li>`).join('');
+  const lis = [...document.querySelectorAll('#p-passos li')];
+  let i = 0;
+  const avanca = () => {
+    lis.forEach((l, j) => { l.className = j < i ? 'feito' : j === i ? 'atual' : ''; });
+    $('#p-barra').style.width = Math.min(95, (i / PASSOS.length) * 100 + 5) + '%';
+    if (i < PASSOS.length - 1) { i++; tempo = setTimeout(avanca, i === 4 ? 9000 : 2200); }
+  };
+  avanca();
+}
+function pararProgresso() { clearTimeout(tempo); $('#p-barra').style.width = '100%'; }
+
+async function analisar(site) {
+  const params = new URLSearchParams({ site });
+  const k = lerChave();
+  if (k) params.set('k', k);
+  iniciarProgresso(site.replace(/^https?:\/\//, '').replace(/\/$/, ''));
+  try {
+    const r = await fetch(`${CONFIG.API}/api/analisar?${params}`);
+    const d = await r.json();
+    pararProgresso();
+    if (!r.ok) {
+      mostrar('v-inicio');
+      $('#site').value = site;
+      if (d.precisaChave) { $('#chave').classList.remove('oculto'); $('#chave').focus(); }
+      $('#erro').textContent = d.erro || 'Não foi possível concluir a análise.';
+      return;
+    }
+    history.replaceState(null, '', `?r=${d.id}`);
+    render(d.relatorio);
+  } catch (e) {
+    pararProgresso();
+    mostrar('v-inicio');
+    $('#erro').textContent = 'Falha de ligação ao serviço de análise. Tente novamente dentro de momentos.';
+  }
+}
+
+async function carregar(id) {
+  try {
+    const url = id === 'demo' ? 'demo.json' : `${CONFIG.API}/api/relatorio?id=${encodeURIComponent(id)}`;
+    const r = await fetch(url);
+    if (!r.ok) throw new Error();
+    render(await r.json());
+  } catch {
+    mostrar('v-inicio');
+    $('#erro').textContent = 'Este relatório não existe ou já foi removido.';
+  }
+}
+
+function anel(n) {
+  const R = 78, C = 2 * Math.PI * R, p = Math.max(0, Math.min(10, n)) / 10;
+  return `<div class="anel"><svg width="180" height="180"><circle cx="90" cy="90" r="${R}" stroke="#333" stroke-width="12" fill="none"/>
+  <circle cx="90" cy="90" r="${R}" stroke="${cor(n)}" stroke-width="12" fill="none" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - p)}"/></svg>
+  <div class="num"><b>${virg(n)}</b><span>de 10</span></div></div>`;
+}
+const ICONE = { ok: '✓', aviso: '!', falha: '✕', incerto: '?' };
+
+function render(r) {
+  document.title = `TurboAnálise de ${r.dominio} | TurboTráfego`;
+  const data = new Date(r.data).toLocaleDateString('pt-PT', { day: '2-digit', month: 'long', year: 'numeric' });
+  const porId = Object.fromEntries(r.checks.map((c) => [c.id, c]));
+  const nFalhas = r.checks.filter((c) => c.estado === 'falha').length;
+  const msg = encodeURIComponent(`Olá Miguel, vi a TurboAnálise do site ${r.dominio} (nota ${virg(r.nota)}/10) e quero perceber como resolver os pontos assinalados.`);
+  const wa = `https://wa.me/${CONFIG.WHATSAPP}?text=${msg}`;
+
+  const cats = Object.entries(r.categorias).map(([k, c]) => `
+    <a class="cat" href="#c-${k}">
+      <div class="t">${esc(c.nome)}</div>
+      <div class="n" style="color:${cor(c.nota)}">${c.nota == null ? '?' : virg(c.nota)}<small> /10</small></div>
+      <div class="b"><i style="width:${(c.nota || 0) * 10}%;background:${cor(c.nota)}"></i></div>
+      ${c.nota == null ? '<div class="pc">Por confirmar</div>' : c.porConfirmar ? '<div class="pc">Inclui pontos por confirmar</div>' : ''}
+    </a>`).join('');
+
+  const prio = r.prioridades.map((id) => porId[id]).filter(Boolean).map((c) => `
+    <li><div><strong>${esc(c.titulo)}: ${esc(c.texto)}</strong><span>${esc(c.impacto)}</span></div></li>`).join('');
+
+  const item = (c) => `
+    <details class="item"${c.estado === 'falha' ? '' : ''}>
+      <summary><span class="ic ${c.estado}">${ICONE[c.estado]}</span>
+        <div><div class="tt">${esc(c.titulo)}</div><div class="tx">${esc(c.texto)}</div></div>
+        ${c.estado !== 'ok' && c.impacto ? '<span class="mais">Porque importa</span>' : ''}</summary>
+      ${c.estado !== 'ok' && c.impacto ? `<div class="det"><div><b>Impacto</b>${esc(c.impacto)}</div>${c.solucao ? `<div><b>Como resolver</b>${esc(c.solucao)}</div>` : ''}</div>` : ''}
+    </details>`;
+
+  const ordem = { falha: 0, aviso: 1, incerto: 2, ok: 3 };
+  const blocos = Object.entries(r.categorias).map(([k, c]) => {
+    const cs = r.checks.filter((x) => x.cat === k).sort((a, b) => ordem[a.estado] - ordem[b.estado]);
+    let extra = '';
+    if (k === 'velocidade' && r.psi && r.psi.performance != null) {
+      const p = r.psi;
+      const mets = [
+        [Math.round(p.performance * 100), 'Desempenho mobile /100', p.performance >= 0.9 ? 10 : p.performance >= 0.5 ? 6 : 2],
+        p.lcp != null && [virg(p.lcp / 1000) + ' s', 'Conteúdo principal visível', p.lcp <= 2500 ? 10 : p.lcp <= 4000 ? 6 : 2],
+        p.fcp != null && [virg(p.fcp / 1000) + ' s', 'Primeiro conteúdo visível', p.fcp <= 1800 ? 10 : p.fcp <= 3000 ? 6 : 2],
+        p.tbt != null && [Math.round(p.tbt) + ' ms', 'Tempo de bloqueio', p.tbt <= 200 ? 10 : p.tbt <= 600 ? 6 : 2],
+        p.pesoTotal != null && [virg(p.pesoTotal / 1048576) + ' MB', 'Peso da página', p.pesoTotal <= 2097152 ? 10 : p.pesoTotal <= 4194304 ? 6 : 2],
+      ].filter(Boolean).map(([v, l, n]) => `<div class="met"><b style="color:${cor(n)}">${v}</b><span>${l}</span></div>`).join('');
+      extra = `<div class="metricas">${mets}</div>`;
+    }
+    const lista = `<div class="lista">${cs.map(item).join('')}</div>`;
+    const corpo = k === 'velocidade' && r.screenshot
+      ? `<div class="lado"><div>${extra}${lista}</div><div class="tel"><img src="${esc(r.screenshot)}" alt="Como o site aparece no telemóvel"></div></div>`
+      : extra + lista;
+    return `<section class="bloco" id="c-${k}"><h2 class="tit">${esc(c.nome)} <span style="color:${cor(c.nota)}">${c.nota == null ? '' : virg(c.nota)}</span></h2><p class="desc">${esc(c.descricao)}</p>${corpo}</section>`;
+  }).join('');
+
+  $('#v-rel').innerHTML = `
+    <div class="rel-topo">
+      <div>
+        <div class="sub">Análise de desempenho</div>
+        <h1 class="tit">${esc(r.dominio)}</h1>
+        <div class="ver">${esc(r.veredicto)}</div>
+        <div class="meta">Analisado a ${data}${r.tecnologia?.length ? ' · ' + esc(r.tecnologia.join(', ')) : ''} · ${nFalhas} pontos em falta</div>
+        <div class="acoes">
+          <a class="btn" href="${wa}" target="_blank" rel="noopener">Falar com a TurboTráfego</a>
+          <button class="btn sec" onclick="window.print()">Exportar PDF</button>
+          <button class="btn sec" id="copiar">Copiar link</button>
+        </div>
+      </div>
+      ${anel(r.nota)}
+    </div>
+    <div class="cats">${cats}</div>
+    ${prio ? `<section class="bloco"><h2 class="tit">O que corrigir primeiro</h2><p class="desc">Os pontos com mais impacto em contactos e no custo dos anúncios.</p><div class="prio"><ol>${prio}</ol></div></section>` : ''}
+    <div class="legenda"><span><i style="background:var(--ok)"></i>Correto</span><span><i style="background:var(--aviso)"></i>A melhorar</span><span><i style="background:var(--falha)"></i>Em falta</span><span><i style="background:var(--incerto)"></i>Por confirmar</span></div>
+    ${blocos}
+    <div class="cta">
+      <h2 class="tit">Quer que a TurboTráfego <span>resolva isto?</span></h2>
+      <p>Tratamos do rastreamento, da página e do atendimento automático com IA, para que cada euro investido em anúncios chegue a mais clientes.</p>
+      <a class="btn" href="${wa}" target="_blank" rel="noopener">Falar no WhatsApp</a>
+      <small>Conversa de 20 minutos, sem compromisso.</small>
+    </div>`;
+  mostrar('v-rel');
+  $('#copiar').onclick = async () => {
+    try { await navigator.clipboard.writeText(location.href); $('#copiar').textContent = 'Link copiado'; } catch { prompt('Copie o link:', location.href); }
+  };
+}
+
+// arranque
+const q = new URLSearchParams(location.search);
+$('#f').addEventListener('submit', (e) => {
+  e.preventDefault();
+  $('#erro').textContent = '';
+  if ($('#chave').value) guardarChave($('#chave').value.trim());
+  const s = $('#site').value.trim();
+  if (s) analisar(s);
+});
+if (q.get('k')) guardarChave(q.get('k'));
+if (q.get('r')) carregar(q.get('r'));
+else if (q.get('site')) analisar(q.get('site'));
+else mostrar('v-inicio');
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+name = "turboanalise-api"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# Criar o KV com:  npx wrangler kv namespace create REPORTS
+# e colar aqui o id devolvido.
+[[kv_namespaces]]
+binding = "REPORTS"
+id = "COLAR_AQUI_O_ID_DO_KV"
+
+[vars]
+# Origem do site no GitHub Pages (CORS). Ex.: https://mschummi.github.io
+ORIGENS = ""

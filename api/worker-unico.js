@@ -1,0 +1,483 @@
+// TurboAnálise API (ficheiro único para Cloudflare Workers)
+// TurboAnálise: motor de análise (sem dependências, corre em Cloudflare Workers e Node)
+const VERSAO = '1.0';
+
+const CATEGORIAS = {
+  rastreamento: { nome: 'Rastreamento de Anúncios', peso: 25, descricao: 'Se os anúncios conseguem medir e otimizar resultados.' },
+  conversao: { nome: 'Conversão e Contacto', peso: 25, descricao: 'Se quem chega ao site tem formas fáceis de se tornar cliente.' },
+  velocidade: { nome: 'Velocidade e Mobile', peso: 20, descricao: 'Velocidade no telemóvel, onde chega a maioria do tráfego pago.' },
+  seo: { nome: 'SEO', peso: 20, descricao: 'Se o Google percebe e mostra bem o site nas pesquisas.' },
+  confianca: { nome: 'Confiança e Legal', peso: 10, descricao: 'Segurança, RGPD e sinais que dão confiança ao visitante.' },
+};
+
+// ---------- utilitários ----------
+const dec = (n, d = 1) => n.toFixed(d).replace('.', ',');
+const lower = (s) => (s || '').toLowerCase();
+function decode(s) {
+  return (s || '')
+    .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)))
+    .replace(/\s+/g, ' ').trim();
+}
+function atributos(tag) {
+  const out = {};
+  const re = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+  let m;
+  const corpo = tag.replace(/^<\w+/, '').replace(/\/?>$/, '');
+  while ((m = re.exec(corpo))) out[m[1].toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? '';
+  return out;
+}
+const tags = (html, nome) => html.match(new RegExp(`<${nome}\\b[^>]*>`, 'gi')) || [];
+
+function extrair(html) {
+  const metas = tags(html, 'meta').map(atributos);
+  const meta = (k) => {
+    const m = metas.find((a) => lower(a.name) === k || lower(a.property) === k);
+    return m ? decode(m.content) : null;
+  };
+  const linksTags = tags(html, 'link').map(atributos);
+  const anchors = tags(html, 'a').map(atributos);
+  const imgs = tags(html, 'img').map(atributos);
+  const htmlTag = atributos((html.match(/<html\b[^>]*>/i) || ['<html>'])[0]);
+  const title = decode((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1]);
+  const h1s = (html.match(/<h1\b[^>]*>[\s\S]*?<\/h1>/gi) || []).map((h) => decode(h.replace(/<[^>]+>/g, ' ')));
+  const h2count = (html.match(/<h2\b/gi) || []).length;
+  const jsonld = (html.match(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi) || []);
+  const texto = decode(
+    html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ').replace(/<[^>]+>/g, ' ')
+  );
+  return {
+    title, h1s, h2count, metas, meta, linksTags, anchors, imgs, jsonld, texto,
+    lang: htmlTag.lang || '',
+    palavras: texto ? texto.split(/\s+/).filter((w) => w.length > 1).length : 0,
+  };
+}
+
+// ---------- deteções ----------
+const DET = {
+  metaPixel: { html: /connect\.facebook\.net\/[^"']*fbevents\.js|fbq\(\s*['"]init/i, rede: /facebook\.com\/tr|fbevents\.js/i },
+  ga4: { html: /googletagmanager\.com\/gtag\/js\?id=G-|gtag\(\s*['"]config['"]\s*,\s*['"]G-/i, rede: /google-analytics\.com\/g\/collect|gtag\/js\?id=G-|analytics\.google\.com\/g\/collect/i },
+  gtm: { html: /googletagmanager\.com\/gtm\.js|GTM-[A-Z0-9]{5,}/, rede: /googletagmanager\.com\/gtm\.js/i },
+  googleAds: { html: /['"]AW-\d{6,}/, rede: /googleadservices\.com|googleads\.g\.doubleclick\.net\/pagead|gtag\/js\?id=AW-/i },
+  tiktok: { html: /analytics\.tiktok\.com/i, rede: /analytics\.tiktok\.com/i },
+  cookies: { html: /cookiebot|cookieyes|cky-consent|complianz|cmplz|onetrust|iubenda|cookie-law-info|borlabs|termly|usercentrics|cookie-notice|moove_gdpr|gdpr-cookie|real-cookie-banner|cookiefirst|axeptio|klaro/i, rede: /cookiebot|cookieyes|onetrust|iubenda|usercentrics|termly|cookiefirst|axeptio/i },
+  chat: { html: /tawk\.to|client\.crisp\.chat|widget\.intercom|tidio|livechatinc|jivosite|jivochat|zopim|zdassets|js\.hs-scripts|manychat|gptmaker|botpress|landbot|chatbase|voiceflow|smartsupp|chaport|userlike|freshchat|drift\.com|customerly/i, rede: /tawk\.to|crisp\.chat|intercom|tidio|livechatinc|jivosite|zdassets|manychat|gptmaker|botpress|landbot|chatbase|voiceflow|smartsupp|freshchat|drift\.com/i },
+};
+
+function detetar(chave, html, rede) {
+  const d = DET[chave];
+  if (d.html.test(html)) return 'html';
+  if (rede && rede.some((u) => d.rede.test(u))) return 'rede';
+  return null;
+}
+
+// ---------- PageSpeed ----------
+function extrairPSI(json) {
+  if (!json || !json.lighthouseResult) return null;
+  const lr = json.lighthouseResult;
+  const a = lr.audits || {};
+  const c = lr.categories || {};
+  const num = (k) => (a[k] && typeof a[k].numericValue === 'number' ? a[k].numericValue : null);
+  const sc = (k) => (c[k] && typeof c[k].score === 'number' ? c[k].score : null);
+  const rede = ((a['network-requests'] || {}).details || {}).items?.map((i) => i.url) || [];
+  return {
+    performance: sc('performance'), seo: sc('seo'), acessibilidade: sc('accessibility'), boasPraticas: sc('best-practices'),
+    lcp: num('largest-contentful-paint'), fcp: num('first-contentful-paint'), cls: num('cumulative-layout-shift'),
+    tbt: num('total-blocking-time'), si: num('speed-index'),
+    pesoTotal: num('total-byte-weight'),
+    screenshot: a['final-screenshot']?.details?.data || null,
+    rede,
+  };
+}
+
+// ---------- análise ----------
+function analisar({ url, urlFinal, estado, html, tempoResposta, robotsOk, sitemapOk, psi }) {
+  html = html || '';
+  const e = extrair(html);
+  const rede = psi?.rede || null;
+  const h = html;
+  const L = lower(h);
+  const hrefs = e.anchors.map((a) => a.href || '').filter(Boolean);
+  const checks = [];
+  const add = (c) => checks.push(c);
+  const temGTM = !!detetar('gtm', h, rede);
+  const viaGTM = (x) => (x ? 1 : temGTM && !rede ? null : 0); // sem dados de rede, GTM pode esconder tags
+
+  // ===== RASTREAMENTO =====
+  const pixel = detetar('metaPixel', h, rede);
+  add({ id: 'pixel', cat: 'rastreamento', peso: 5, valor: viaGTM(pixel),
+    titulo: 'Meta Pixel (Facebook e Instagram)',
+    ok: pixel === 'rede' ? 'Pixel da Meta ativo (carregado através do Tag Manager).' : 'Pixel da Meta instalado.',
+    falha: 'Não encontrámos o Pixel da Meta.',
+    incerto: 'Existe Google Tag Manager, mas não foi possível confirmar se o Pixel da Meta está lá dentro.',
+    impacto: 'Sem Pixel, a Meta não sabe quem pediu contacto. Não otimiza para quem converte, não faz remarketing e o custo por lead sobe.',
+    solucao: 'Instalar o Pixel e a API de Conversões, com eventos de Lead e Contacto configurados.' });
+
+  const ga4 = detetar('ga4', h, rede);
+  add({ id: 'ga4', cat: 'rastreamento', peso: 3, valor: viaGTM(ga4),
+    titulo: 'Google Analytics 4',
+    ok: 'Google Analytics 4 instalado.', falha: 'Não encontrámos o Google Analytics 4.',
+    incerto: 'Existe Google Tag Manager, mas não foi possível confirmar o Google Analytics 4.',
+    impacto: 'Sem Analytics não há forma de saber de onde vêm as visitas nem que páginas geram contactos.',
+    solucao: 'Configurar o GA4 com eventos de conversão (formulário, WhatsApp, telefone).' });
+
+  const gads = detetar('googleAds', h, rede);
+  add({ id: 'gads', cat: 'rastreamento', peso: 3, valor: gads ? 1 : temGTM && !rede ? null : 0,
+    titulo: 'Etiqueta de conversões Google Ads',
+    ok: 'Etiqueta do Google Ads detetada.', falha: 'Sem etiqueta de conversões do Google Ads.',
+    incerto: 'Não foi possível confirmar a etiqueta do Google Ads (pode estar dentro do Tag Manager).',
+    impacto: 'O Google Ads não consegue usar licitação inteligente sem saber que pesquisas geraram clientes.',
+    solucao: 'Criar conversões no Google Ads e instalar a etiqueta global com acompanhamento de chamadas e formulários.' });
+
+  add({ id: 'gtm', cat: 'rastreamento', peso: 1, valor: temGTM ? 1 : 0,
+    titulo: 'Google Tag Manager',
+    ok: 'Google Tag Manager instalado. Facilita gerir todas as etiquetas.', falha: 'Sem Google Tag Manager.',
+    impacto: 'Cada alteração de rastreamento obriga a mexer no código do site, o que atrasa campanhas.',
+    solucao: 'Centralizar Pixel, Analytics e Google Ads no Tag Manager.' });
+
+  // ===== CONVERSÃO =====
+  const wa = hrefs.some((x) => /wa\.me\/|api\.whatsapp\.com|whatsapp:\/\/|web\.whatsapp\.com\/send/i.test(x)) || /wa\.me\/\d|api\.whatsapp\.com\/send|joinchat|click-to-chat|wa-chat|whatsapp-button/i.test(h);
+  add({ id: 'whatsapp', cat: 'conversao', peso: 4, valor: wa ? 1 : 0,
+    titulo: 'Contacto por WhatsApp',
+    ok: 'Botão ou link de WhatsApp presente.', falha: 'Sem botão de WhatsApp.',
+    impacto: 'Em Portugal o WhatsApp é o canal com menos atrito. Quem vem de um anúncio quer falar já, não preencher formulários longos.',
+    solucao: 'Botão de WhatsApp fixo no telemóvel, com mensagem pré-preenchida e rastreado como conversão.' });
+
+  const tel = hrefs.some((x) => /^tel:/i.test(x));
+  add({ id: 'tel', cat: 'conversao', peso: 2, valor: tel ? 1 : 0,
+    titulo: 'Telefone clicável',
+    ok: 'Número de telefone clicável.', falha: 'O telefone não é clicável no telemóvel.',
+    impacto: 'No telemóvel, um número que não se toca para ligar perde chamadas.',
+    solucao: 'Transformar todos os números em links "tel:" e medir os cliques como conversão.' });
+
+  const form = /<form\b/i.test(h) || /typeform\.com|jotform|forms\.gle|docs\.google\.com\/forms|hsforms|tally\.so|fluentform|wpforms|gravityforms|elementor-form|wpcf7/i.test(h);
+  add({ id: 'form', cat: 'conversao', peso: 3, valor: form ? 1 : 0,
+    titulo: 'Formulário de contacto',
+    ok: 'Formulário de contacto presente.', falha: 'Sem formulário de contacto na página.',
+    impacto: 'Parte das pessoas prefere deixar o contacto e ser chamada. Sem formulário, essas visitas saem sem deixar rasto.',
+    solucao: 'Formulário curto (nome, telefone, interesse) ligado ao CRM e com resposta automática.' });
+
+  const booking = /calendly|booksy|fresha|treatwell|doctoralia|simplybook|setmore|acuityscheduling|zappyrest|bookly|amelia|youcanbook|cal\.com|reservio|timify|planity/i.test(h)
+    || /marcar (consulta|avalia|visita|sess)|agendar|marca[çc][ãa]o online|reserv(a|e) (online|já)|marque (já|agora|a sua)/i.test(e.texto);
+  add({ id: 'booking', cat: 'conversao', peso: 2, valor: booking ? 1 : 0,
+    titulo: 'Marcação online',
+    ok: 'Existe opção de marcação ou agendamento.', falha: 'Não há forma de marcar online.',
+    impacto: 'Quem está pronto para marcar à noite ou ao fim de semana não consegue, e acaba por marcar com a concorrência.',
+    solucao: 'Agenda online integrada, ou um agente de IA que marca diretamente na agenda.' });
+
+  const chat = detetar('chat', h, rede);
+  add({ id: 'chat', cat: 'conversao', peso: 3, valor: chat ? 1 : 0,
+    titulo: 'Atendimento automático (chat ou IA)',
+    ok: 'Existe chat ou atendimento automático.', falha: 'Sem atendimento automático.',
+    impacto: 'A maioria dos leads escolhe quem responde primeiro. Sem resposta automática, quem contacta fora de horas fica à espera e arrefece.',
+    solucao: 'Agente de IA que responde em segundos, 24/7, esclarece dúvidas, qualifica o pedido e agenda.' });
+
+  const ctas = hrefs.filter((x) => /^tel:|wa\.me|whatsapp|^mailto:|contact|contacto|marca|agend|book/i.test(x)).length;
+  add({ id: 'ctas', cat: 'conversao', peso: 2, valor: ctas >= 3 ? 1 : ctas >= 1 ? 0.5 : 0,
+    titulo: 'Chamadas para ação',
+    ok: `${ctas} ligações de contacto ao longo da página.`, falha: ctas ? `Apenas ${ctas} ligação de contacto na página.` : 'Sem chamadas para ação de contacto.',
+    impacto: 'Quem lê a página até ao fim tem de encontrar um botão sem voltar ao topo.',
+    solucao: 'Repetir o botão de contacto a cada secção e fixá-lo no telemóvel.' });
+
+  // ===== VELOCIDADE =====
+  if (psi && psi.performance != null) {
+    const p = psi.performance;
+    add({ id: 'perf', cat: 'velocidade', peso: 5, valor: p >= 0.9 ? 1 : p >= 0.5 ? 0.5 : p >= 0.3 ? 0.25 : 0,
+      titulo: 'Desempenho no telemóvel (Google)',
+      ok: `Nota de desempenho mobile ${Math.round(p * 100)}/100.`, falha: `Nota de desempenho mobile ${Math.round(p * 100)}/100.`,
+      impacto: 'Páginas lentas perdem visitas pagas antes de carregar. O Google e a Meta também penalizam páginas lentas no custo.',
+      solucao: 'Comprimir imagens, reduzir scripts e plugins, ativar cache e CDN.' });
+    if (psi.lcp != null) {
+      const s = psi.lcp / 1000;
+      add({ id: 'lcp', cat: 'velocidade', peso: 3, valor: s <= 2.5 ? 1 : s <= 4 ? 0.5 : 0,
+        titulo: 'Tempo até ver o conteúdo principal',
+        ok: `${dec(s)} s até mostrar o conteúdo principal (bom: até 2,5 s).`, falha: `${dec(s)} s até mostrar o conteúdo principal (bom: até 2,5 s).`,
+        impacto: 'Cada segundo extra no telemóvel aumenta a percentagem de pessoas que fecham a página.',
+        solucao: 'Otimizar a imagem principal e carregar primeiro o que aparece no ecrã.' });
+    }
+    if (psi.cls != null) {
+      add({ id: 'cls', cat: 'velocidade', peso: 1, valor: psi.cls <= 0.1 ? 1 : psi.cls <= 0.25 ? 0.5 : 0,
+        titulo: 'Estabilidade visual',
+        ok: 'A página não salta enquanto carrega.', falha: `A página mexe enquanto carrega (CLS ${dec(psi.cls, 2)}).`,
+        impacto: 'Elementos a saltar fazem o visitante carregar no sítio errado e desistir.',
+        solucao: 'Reservar espaço para imagens, banners e fontes.' });
+    }
+  } else {
+    add({ id: 'perf', cat: 'velocidade', peso: 5, valor: null, titulo: 'Desempenho no telemóvel (Google)',
+      incerto: 'Não foi possível obter os dados de velocidade do Google nesta análise.', impacto: '', solucao: '' });
+  }
+  if (tempoResposta != null) {
+    add({ id: 'ttfb', cat: 'velocidade', peso: 1, valor: tempoResposta <= 800 ? 1 : tempoResposta <= 1800 ? 0.5 : 0,
+      titulo: 'Resposta do servidor',
+      ok: `O servidor respondeu em ${dec(tempoResposta / 1000)} s.`, falha: `O servidor demorou ${dec(tempoResposta / 1000)} s a responder.`,
+      impacto: 'Um servidor lento atrasa tudo o resto.', solucao: 'Alojamento mais rápido, cache de página e CDN.' });
+  }
+  const vp = e.meta('viewport');
+  add({ id: 'viewport', cat: 'velocidade', peso: 2, valor: vp && /width=device-width/i.test(vp) ? 1 : 0,
+    titulo: 'Adaptado a telemóvel',
+    ok: 'Página configurada para telemóvel.', falha: 'A página não está configurada para telemóvel.',
+    impacto: 'A maioria das visitas vindas de anúncios é em telemóvel.', solucao: 'Tornar o site responsivo.' });
+
+  // ===== SEO =====
+  const tl = e.title.length;
+  add({ id: 'title', cat: 'seo', peso: 3, valor: !tl ? 0 : tl >= 30 && tl <= 65 ? 1 : 0.5,
+    titulo: 'Título da página',
+    ok: `"${e.title}" (${tl} caracteres).`, falha: !tl ? 'A página não tem título.' : `"${e.title}" (${tl} caracteres, o ideal é entre 30 e 65).`,
+    impacto: 'O título é a primeira coisa que aparece no Google. Deve dizer o serviço e a zona.',
+    solucao: 'Título com serviço principal + localidade + marca.' });
+  const md = e.meta('description') || '';
+  add({ id: 'desc', cat: 'seo', peso: 2, valor: !md ? 0 : md.length >= 70 && md.length <= 160 ? 1 : 0.5,
+    titulo: 'Meta descrição',
+    ok: `Descrição com ${md.length} caracteres.`, falha: !md ? 'Sem meta descrição.' : `Descrição com ${md.length} caracteres (o ideal é entre 70 e 160).`,
+    impacto: 'É o texto que convence a clicar no resultado do Google.', solucao: 'Descrição com benefício claro e chamada para ação.' });
+  add({ id: 'h1', cat: 'seo', peso: 2, valor: e.h1s.length === 1 ? 1 : e.h1s.length > 1 ? 0.5 : 0,
+    titulo: 'Título principal (H1)',
+    ok: `Um H1: "${(e.h1s[0] || '').slice(0, 80)}".`, falha: e.h1s.length ? `${e.h1s.length} títulos H1 na mesma página (deve haver só um).` : 'Sem título principal H1.',
+    impacto: 'O H1 diz ao Google o tema da página.', solucao: 'Um único H1 com o serviço principal.' });
+  const comAlt = e.imgs.filter((i) => (i.alt || '').trim().length > 0).length;
+  const pctAlt = e.imgs.length ? comAlt / e.imgs.length : 1;
+  add({ id: 'alt', cat: 'seo', peso: 1, valor: pctAlt >= 0.8 ? 1 : pctAlt >= 0.5 ? 0.5 : 0,
+    titulo: 'Texto alternativo nas imagens',
+    ok: `${comAlt} de ${e.imgs.length} imagens com descrição.`, falha: `Só ${comAlt} de ${e.imgs.length} imagens têm descrição.`,
+    impacto: 'Imagens sem descrição não aparecem no Google Imagens e prejudicam a acessibilidade.', solucao: 'Descrever cada imagem com palavras-chave relevantes.' });
+  const canonical = e.linksTags.some((l) => lower(l.rel) === 'canonical');
+  add({ id: 'canonical', cat: 'seo', peso: 1, valor: canonical ? 1 : 0,
+    titulo: 'URL canónico', ok: 'URL canónico definido.', falha: 'Sem URL canónico.',
+    impacto: 'Sem canónico, o Google pode tratar versões da mesma página como conteúdo duplicado.', solucao: 'Definir o canónico em todas as páginas.' });
+  const noindex = /noindex/i.test(e.meta('robots') || '');
+  add({ id: 'index', cat: 'seo', peso: 3, valor: noindex ? 0 : 1,
+    titulo: 'Indexação no Google', ok: 'A página pode aparecer no Google.', falha: 'A página está bloqueada ao Google (noindex).',
+    impacto: 'Com noindex o site não aparece nas pesquisas.', solucao: 'Remover o noindex das páginas públicas.' });
+  add({ id: 'robots', cat: 'seo', peso: 1, valor: robotsOk ? 1 : 0,
+    titulo: 'Ficheiro robots.txt', ok: 'robots.txt presente.', falha: 'Sem robots.txt.',
+    impacto: 'Ajuda o Google a rastrear o site da forma certa.', solucao: 'Criar o robots.txt com a localização do sitemap.' });
+  add({ id: 'sitemap', cat: 'seo', peso: 1, valor: sitemapOk ? 1 : 0,
+    titulo: 'Mapa do site (sitemap)', ok: 'Sitemap encontrado.', falha: 'Sitemap não encontrado.',
+    impacto: 'Sem sitemap, páginas novas demoram mais a aparecer no Google.', solucao: 'Gerar o sitemap e submetê-lo na Search Console.' });
+  const ld = e.jsonld.join(' ');
+  const localBiz = /LocalBusiness|MedicalBusiness|MedicalClinic|HealthAndBeautyBusiness|BeautySalon|DaySpa|Dentist|Physician|RealEstateAgent|HomeAndConstructionBusiness|ProfessionalService|Store|Organization/i.test(ld);
+  add({ id: 'schema', cat: 'seo', peso: 2, valor: localBiz ? 1 : e.jsonld.length ? 0.5 : 0,
+    titulo: 'Dados estruturados (negócio local)',
+    ok: 'Dados estruturados do negócio presentes.', falha: e.jsonld.length ? 'Tem dados estruturados, mas não identificam o negócio local.' : 'Sem dados estruturados.',
+    impacto: 'Ajudam o Google a mostrar morada, horário e avaliações, e a perceber o negócio para pesquisas locais e respostas de IA.',
+    solucao: 'Marcação LocalBusiness com morada, telefone, horário e zona de atuação.' });
+  const ogOk = e.meta('og:title') && e.meta('og:image');
+  add({ id: 'og', cat: 'seo', peso: 1, valor: ogOk ? 1 : e.meta('og:title') ? 0.5 : 0,
+    titulo: 'Pré-visualização ao partilhar', ok: 'Título e imagem de partilha definidos.', falha: 'Partilhas no WhatsApp e redes sociais saem sem imagem ou título.',
+    impacto: 'Um link partilhado sem imagem recebe menos cliques.', solucao: 'Definir título, descrição e imagem Open Graph.' });
+  add({ id: 'conteudo', cat: 'seo', peso: 2, valor: e.palavras >= 400 ? 1 : e.palavras >= 200 ? 0.5 : 0,
+    titulo: 'Quantidade de texto', ok: `${e.palavras} palavras na página.`, falha: `Apenas ${e.palavras} palavras na página.`,
+    impacto: 'Pouco texto dá ao Google pouca informação para mostrar o site nas pesquisas.', solucao: 'Descrever serviços, zona, dúvidas frequentes e resultados.' });
+  if (psi && psi.seo != null) {
+    add({ id: 'psiseo', cat: 'seo', peso: 2, valor: psi.seo >= 0.9 ? 1 : psi.seo >= 0.7 ? 0.5 : 0,
+      titulo: 'Avaliação SEO técnica (Google)', ok: `Nota SEO do Google ${Math.round(psi.seo * 100)}/100.`, falha: `Nota SEO do Google ${Math.round(psi.seo * 100)}/100.`,
+      impacto: 'Problemas técnicos básicos reduzem a visibilidade.', solucao: 'Corrigir os pontos assinalados pelo Lighthouse.' });
+  }
+
+  // ===== CONFIANÇA =====
+  const https = /^https:/i.test(urlFinal || url);
+  add({ id: 'https', cat: 'confianca', peso: 3, valor: https ? 1 : 0,
+    titulo: 'Ligação segura (HTTPS)', ok: 'Site com HTTPS.', falha: 'Site sem HTTPS. O browser mostra "Não seguro".',
+    impacto: 'O aviso de site não seguro afasta visitantes e prejudica anúncios.', solucao: 'Instalar certificado SSL e forçar HTTPS.' });
+  const ck = detetar('cookies', h, rede);
+  add({ id: 'cookies', cat: 'confianca', peso: 2, valor: ck ? 1 : 0,
+    titulo: 'Consentimento de cookies (RGPD)', ok: 'Banner de consentimento de cookies detetado.', falha: 'Não detetámos gestão de consentimento de cookies.',
+    impacto: 'Na UE, o Pixel e o Analytics precisam de consentimento. Sem isso há risco legal e perda de dados com o Consent Mode.',
+    solucao: 'Plataforma de consentimento com Google Consent Mode v2.' });
+  const priv = hrefs.some((x) => /privac|privacy|rgpd|gdpr/i.test(x)) || /pol[ií]tica de privacidade/i.test(e.texto);
+  add({ id: 'privacidade', cat: 'confianca', peso: 1, valor: priv ? 1 : 0,
+    titulo: 'Política de privacidade', ok: 'Link para política de privacidade.', falha: 'Sem política de privacidade visível.',
+    impacto: 'É obrigatória quando se recolhem dados, e a Meta pode exigi-la nos formulários.', solucao: 'Publicar a política e ligá-la no rodapé e nos formulários.' });
+  const livro = /livroreclamacoes\.pt|livro de reclama/i.test(h);
+  add({ id: 'livro', cat: 'confianca', peso: 1, valor: livro ? 1 : 0,
+    titulo: 'Livro de Reclamações Eletrónico', ok: 'Link para o Livro de Reclamações.', falha: 'Sem link para o Livro de Reclamações Eletrónico.',
+    impacto: 'Em Portugal, quem tem site deve mostrar o acesso ao Livro de Reclamações Eletrónico.', solucao: 'Adicionar o link e o símbolo no rodapé.' });
+  const prova = /testemunho|opini(ões|oes) d|avalia[çc](ões|oes) (d|no|google)|o que dizem|clientes satisfeitos|google reviews|\d[.,]\d ?(estrelas|★)/i.test(e.texto) || /trustindex|elfsight-app[^"']*review|ti-widget|wp-google-reviews|grw-|reviews-widget/i.test(h);
+  add({ id: 'prova', cat: 'confianca', peso: 2, valor: prova ? 1 : 0,
+    titulo: 'Prova social', ok: 'Testemunhos ou avaliações visíveis.', falha: 'Sem testemunhos ou avaliações na página.',
+    impacto: 'Quem chega de um anúncio não conhece a marca. As avaliações são o que reduz a desconfiança.', solucao: 'Mostrar avaliações Google e testemunhos reais com nome e foto.' });
+  add({ id: 'lang', cat: 'confianca', peso: 1, valor: /^pt(-pt)?$/i.test(e.lang) ? 1 : e.lang ? 0.5 : 0,
+    titulo: 'Idioma definido', ok: `Idioma definido (${e.lang}).`,
+    falha: /^pt-br$/i.test(e.lang) ? 'Idioma definido como português do Brasil (pt-BR). Para Portugal deve ser pt-PT.' : e.lang ? `Idioma definido como "${e.lang}".` : 'Idioma da página não definido.',
+    impacto: 'Ajuda o Google a mostrar o site a quem pesquisa em português.', solucao: 'Definir lang="pt-PT".' });
+
+  // ===== pontuação =====
+  for (const c of checks) {
+    c.estado = c.valor == null ? 'incerto' : c.valor >= 0.99 ? 'ok' : c.valor > 0 ? 'aviso' : 'falha';
+    c.texto = c.estado === 'ok' ? c.ok : c.estado === 'incerto' ? c.incerto : c.falha;
+    c.prioridade = c.valor == null ? 0 : c.peso * (1 - c.valor) * CATEGORIAS[c.cat].peso;
+  }
+  const categorias = {};
+  let soma = 0, pesos = 0;
+  for (const [k, cat] of Object.entries(CATEGORIAS)) {
+    const cs = checks.filter((c) => c.cat === k && c.valor != null);
+    const p = cs.reduce((s, c) => s + c.peso, 0);
+    const pTotal = checks.filter((c) => c.cat === k).reduce((s, c) => s + c.peso, 0);
+    // se metade ou mais do peso da categoria está por confirmar, não se dá nota
+    const nota = p && p / pTotal > 0.5 ? (cs.reduce((s, c) => s + c.peso * c.valor, 0) / p) * 10 : null;
+    categorias[k] = { ...cat, nota: nota == null ? null : Math.round(nota * 10) / 10, porConfirmar: pTotal - p > 0 };
+    if (nota != null) { soma += nota * cat.peso; pesos += cat.peso; }
+  }
+  const nota = pesos ? Math.round((soma / pesos) * 10) / 10 : 0;
+  const prioridades = checks.filter((c) => c.prioridade > 0).sort((a, b) => b.prioridade - a.prioridade).slice(0, 5).map((c) => c.id);
+
+  let dominio = '';
+  try { dominio = new URL(urlFinal || url).hostname.replace(/^www\./, ''); } catch {}
+
+  return {
+    versao: VERSAO,
+    data: new Date().toISOString(),
+    url, urlFinal, dominio, estado,
+    titulo: e.title,
+    nota, veredicto: veredicto(nota),
+    categorias, checks, prioridades,
+    psi: psi ? { performance: psi.performance, seo: psi.seo, acessibilidade: psi.acessibilidade, boasPraticas: psi.boasPraticas, lcp: psi.lcp, fcp: psi.fcp, cls: psi.cls, tbt: psi.tbt, si: psi.si, pesoTotal: psi.pesoTotal } : null,
+    screenshot: psi?.screenshot || null,
+    tecnologia: tecnologia(h),
+  };
+}
+
+function veredicto(n) {
+  if (n >= 8.5) return 'Site bem preparado. Há margem para afinar e escalar.';
+  if (n >= 6.5) return 'Base razoável, mas há falhas que estão a desperdiçar investimento em anúncios.';
+  if (n >= 4.5) return 'Há problemas importantes que fazem perder contactos todos os dias.';
+  return 'O site não está preparado para receber tráfego pago. Cada euro investido rende menos do que podia.';
+}
+
+function tecnologia(h) {
+  const t = [];
+  if (/wp-content|wp-includes/i.test(h)) t.push('WordPress');
+  if (/elementor/i.test(h)) t.push('Elementor');
+  if (/wix\.com|wixstatic/i.test(h)) t.push('Wix');
+  if (/squarespace/i.test(h)) t.push('Squarespace');
+  if (/cdn\.shopify|shopify\.com/i.test(h)) t.push('Shopify');
+  if (/webflow/i.test(h)) t.push('Webflow');
+  if (/woocommerce/i.test(h)) t.push('WooCommerce');
+  return t;
+}
+// TurboAnálise API: Cloudflare Worker
+// Rotas:
+//   GET /api/analisar?site=dominio.pt[&k=CHAVE]  -> corre a análise, guarda, devolve { id, relatorio }
+//   GET /api/relatorio?id=XXXX                   -> devolve um relatório guardado
+// Variáveis (wrangler secret / vars):
+//   PSI_KEY      chave da API PageSpeed Insights (obrigatória em produção)
+//   ACCESS_KEY   opcional; se definida, só quem a tiver pode criar análises
+//   ORIGENS      opcional; origens permitidas no CORS, separadas por vírgula
+// KV: REPORTS
+
+const UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36 TurboAnalise/1.0';
+const TTL = 60 * 60 * 24 * 365; // relatórios ficam 1 ano
+
+function cors(req, env) {
+  const origem = req.headers.get('Origin') || '*';
+  const lista = (env.ORIGENS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const permitido = !lista.length || lista.includes(origem) ? origem : lista[0];
+  return { 'Access-Control-Allow-Origin': permitido, 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', Vary: 'Origin' };
+}
+const json = (obj, status, h) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...h } });
+
+function normalizarUrl(site) {
+  let s = (site || '').trim();
+  if (!s) return null;
+  if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+  try {
+    const u = new URL(s);
+    if (!/\./.test(u.hostname) || /^(localhost|127\.|10\.|192\.168\.|169\.254\.)/.test(u.hostname)) return null;
+    return u.origin + (u.pathname === '/' ? '/' : u.pathname);
+  } catch { return null; }
+}
+
+async function comTimeout(promessa, ms) {
+  let t;
+  return Promise.race([promessa, new Promise((_, rej) => (t = setTimeout(() => rej(new Error('timeout')), ms)))]).finally(() => clearTimeout(t));
+}
+
+async function buscarSite(url) {
+  const t0 = Date.now();
+  try {
+    const r = await comTimeout(fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html', 'Accept-Language': 'pt-PT,pt;q=0.9' }, redirect: 'follow' }), 15000);
+    const tempo = Date.now() - t0;
+    const html = (await r.text()).slice(0, 3_000_000);
+    return { ok: r.ok, estado: r.status, urlFinal: r.url || url, html, tempoResposta: tempo };
+  } catch (e) {
+    // https falhou? tenta http
+    if (url.startsWith('https://')) {
+      const alt = await buscarSite(url.replace('https://', 'http://'));
+      if (alt.ok) return alt;
+    }
+    return { ok: false, estado: 0, erro: String(e.message || e) };
+  }
+}
+
+async function existe(url) {
+  try {
+    const r = await comTimeout(fetch(url, { headers: { 'User-Agent': UA }, redirect: 'follow' }), 8000);
+    if (!r.ok) return false;
+    const t = (await r.text()).slice(0, 2000).toLowerCase();
+    return !t.includes('<html') || t.includes('<urlset') || t.includes('<sitemapindex');
+  } catch { return false; }
+}
+
+async function pageSpeed(url, key) {
+  const p = new URLSearchParams({ url, strategy: 'mobile', locale: 'pt' });
+  for (const c of ['performance', 'seo', 'accessibility', 'best-practices']) p.append('category', c);
+  if (key) p.set('key', key);
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
+    try {
+      const r = await comTimeout(fetch('https://www.googleapis.com/pagespeedonline/v5/runPagespeed?' + p), 90000);
+      if (r.ok) return extrairPSI(await r.json());
+    } catch {}
+  }
+  return null;
+}
+
+function novoId() {
+  const a = new Uint8Array(6);
+  crypto.getRandomValues(a);
+  return Array.from(a, (b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('') + Date.now().toString(36).slice(-3);
+}
+
+export default {
+  async fetch(req, env) {
+    const h = cors(req, env);
+    if (req.method === 'OPTIONS') return new Response(null, { headers: h });
+    const u = new URL(req.url);
+
+    if (u.pathname === '/api/relatorio') {
+      const id = (u.searchParams.get('id') || '').replace(/[^a-z0-9]/gi, '');
+      const r = id && (await env.REPORTS.get('r:' + id));
+      return r ? new Response(r, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300', ...h } }) : json({ erro: 'Relatório não encontrado.' }, 404, h);
+    }
+
+    if (u.pathname === '/api/analisar') {
+      if (env.ACCESS_KEY && u.searchParams.get('k') !== env.ACCESS_KEY) return json({ erro: 'Chave de acesso inválida.', precisaChave: true }, 401, h);
+      const url = normalizarUrl(u.searchParams.get('site'));
+      if (!url) return json({ erro: 'Endereço inválido. Exemplo: clinica.pt' }, 400, h);
+
+      const base = new URL(url).origin;
+      const [site, robotsOk, sitemapOk, psi] = await Promise.all([
+        buscarSite(url),
+        existe(base + '/robots.txt'),
+        existe(base + '/sitemap.xml').then((ok) => ok || existe(base + '/sitemap_index.xml')).then((ok) => ok || existe(base + '/wp-sitemap.xml')),
+        pageSpeed(url, env.PSI_KEY),
+      ]);
+      if (!site.ok || !site.html) return json({ erro: `Não foi possível abrir o site (${site.estado || site.erro}). Confirme o endereço.` }, 502, h);
+
+      const relatorio = analisar({ url, urlFinal: site.urlFinal, estado: site.estado, html: site.html, tempoResposta: site.tempoResposta, robotsOk, sitemapOk, psi });
+      const id = novoId();
+      relatorio.id = id;
+      await env.REPORTS.put('r:' + id, JSON.stringify(relatorio), { expirationTtl: TTL, metadata: { dominio: relatorio.dominio, nota: relatorio.nota, data: relatorio.data } });
+      return json({ id, relatorio }, 200, h);
+    }
+
+    if (u.pathname === '/api/lista' && env.ACCESS_KEY && u.searchParams.get('k') === env.ACCESS_KEY) {
+      const l = await env.REPORTS.list({ prefix: 'r:', limit: 1000 });
+      return json(l.keys.map((k) => ({ id: k.name.slice(2), ...k.metadata })), 200, h);
+    }
+
+    return json({ servico: 'TurboAnálise API', ok: true }, 200, h);
+  },
+};
