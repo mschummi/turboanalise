@@ -6,8 +6,8 @@ compatibility_date = "2026-11-01"
 # e colar aqui o id devolvido.
 [[kv_namespaces]]
 binding = "REPORTS"
-id = "COLAR_AQUI_O_ID_DO_KV"
+id = "5afd30ccf97940e788923e1d2ca96eca"
 
 [vars]
 # Origem do site no GitHub Pages (CORS). Ex.: https://mschummi.github.io
-ORIGENS = ""
+ORIGENS = "https://mschummi.github.io"
