@@ -101,11 +101,14 @@ function extrairPSI(json) {
     pesoTotal: num('total-byte-weight'),
     screenshot: a['final-screenshot']?.details?.data || null,
     rede,
+    auditorias: Object.fromEntries(['document-title', 'meta-description', 'html-has-lang', 'viewport', 'is-crawlable', 'canonical', 'image-alt', 'is-on-https']
+      .filter((k) => a[k] && a[k].scoreDisplayMode !== 'notApplicable').map((k) => [k, a[k].score])),
+    bloqueado: rede.length < 15 && rede.some((u) => /vercel\/security|challenge-platform|cdn-cgi\/challenge|captcha|ddos-guard|sucuri/i.test(u)),
   };
 }
 
 // ---------- análise ----------
-function analisar({ url, urlFinal, estado, html, tempoResposta, robotsOk, sitemapOk, psi, gtm }) {
+function analisar({ url, urlFinal, estado, html, tempoResposta, robotsOk, sitemapOk, psi, gtm, bloqueado }) {
   html = html || '';
   const e = extrair(html);
   const rede = psi?.rede || null;
@@ -122,7 +125,7 @@ function analisar({ url, urlFinal, estado, html, tempoResposta, robotsOk, sitema
   const pixel = detetar('metaPixel', h, rede, gtm);
   add({ id: 'pixel', cat: 'rastreamento', peso: 5, valor: viaGTM(pixel),
     titulo: 'Meta Pixel (Facebook e Instagram)',
-    ok: pixel === 'html' ? 'Pixel da Meta instalado.' : 'Pixel da Meta ativo, configurado no Google Tag Manager.',
+    ok: pixel === 'html' ? 'Pixel da Meta instalado.' : pixel === 'gtm' ? 'Pixel da Meta ativo, configurado no Google Tag Manager.' : 'Pixel da Meta ativo (confirmado nos pedidos da página).',
     falha: temGTM && gtm ? 'O Pixel da Meta não está no site nem no Google Tag Manager publicado.' : 'Não encontrámos o Pixel da Meta.',
     incerto: 'Existe Google Tag Manager, mas não foi possível confirmar se o Pixel da Meta está lá dentro.',
     impacto: 'Sem Pixel, a Meta não sabe quem pediu contacto. Não otimiza para quem converte, não faz remarketing e o custo por lead sobe.',
@@ -316,6 +319,30 @@ function analisar({ url, urlFinal, estado, html, tempoResposta, robotsOk, sitema
     falha: /^pt-br$/i.test(e.lang) ? 'Idioma definido como português do Brasil (pt-BR). Para Portugal deve ser pt-PT.' : e.lang ? `Idioma definido como "${e.lang}".` : 'Idioma da página não definido.',
     impacto: 'Ajuda o Google a mostrar o site a quem pesquisa em português.', solucao: 'Definir lang="pt-PT".' });
 
+  // ===== site com proteção anti-robô: análise parcial com dados do Google =====
+  if (bloqueado) {
+    const A = psi?.auditorias || {};
+    const viaGoogle = { title: 'document-title', desc: 'meta-description', lang: 'html-has-lang', viewport: 'viewport', index: 'is-crawlable', canonical: 'canonical', alt: 'image-alt', https: 'is-on-https' };
+    const MSG = 'O site bloqueia leituras automáticas, por isso este ponto não foi verificado.';
+    for (const c of checks) {
+      if (['pixel', 'ga4', 'gads', 'cookies', 'chat', 'gtm'].includes(c.id)) {
+        // só a rede registada pelo Google conta; o HTML não foi lido
+        if (!rede) { c.valor = null; c.incerto = MSG; }
+        continue;
+      }
+      if (['perf', 'lcp', 'cls', 'psiseo'].includes(c.id)) continue;
+      const k = viaGoogle[c.id];
+      if (k && A[k] != null) {
+        c.valor = A[k] >= 0.9 ? 1 : 0;
+        c.ok = c.titulo + ': correto (verificado pelo Google).';
+        c.falha = c.titulo + ': com problemas (verificado pelo Google).';
+        continue;
+      }
+      c.valor = null;
+      c.incerto = MSG;
+    }
+  }
+
   // ===== pontuação =====
   for (const c of checks) {
     c.estado = c.valor == null ? 'incerto' : c.valor >= 0.99 ? 'ok' : c.valor > 0 ? 'aviso' : 'falha';
@@ -349,6 +376,7 @@ function analisar({ url, urlFinal, estado, html, tempoResposta, robotsOk, sitema
     psi: psi ? { performance: psi.performance, seo: psi.seo, acessibilidade: psi.acessibilidade, boasPraticas: psi.boasPraticas, lcp: psi.lcp, fcp: psi.fcp, cls: psi.cls, tbt: psi.tbt, si: psi.si, pesoTotal: psi.pesoTotal } : null,
     screenshot: psi?.screenshot || null,
     tecnologia: tecnologia(h),
+    aviso: bloqueado ? 'Este site tem uma proteção contra acessos automáticos. A análise usou os dados que o Google recolheu ao abrir o site. Os pontos que exigem ler a página diretamente (WhatsApp, formulários, marcações, conteúdo) ficaram por confirmar.' : null,
   };
 }
 
@@ -413,6 +441,11 @@ async function buscarSite(url) {
     const r = await comTimeout(fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html', 'Accept-Language': 'pt-PT,pt;q=0.9' }, redirect: 'follow' }), 15000);
     const tempo = Date.now() - t0;
     const html = (await r.text()).slice(0, 3_000_000);
+    const protecao = r.headers.get('x-vercel-mitigated') ? 'Vercel'
+      : r.headers.get('cf-mitigated') || /<title>Just a moment|cf-chl-|challenge-platform/i.test(html) ? 'Cloudflare'
+      : /Vercel Security Checkpoint/i.test(html) ? 'Vercel'
+      : [403, 429, 503].includes(r.status) && /captcha|are you human|access denied|sucuri|ddos-guard/i.test(html) ? 'anti-robô' : null;
+    if (protecao) return { ok: false, bloqueado: protecao, estado: r.status, urlFinal: r.url || url, html: '', tempoResposta: tempo };
     return { ok: r.ok, estado: r.status, urlFinal: r.url || url, html, tempoResposta: tempo };
   } catch (e) {
     // https falhou? tenta http
@@ -476,16 +509,24 @@ export default {
         existe(base + '/sitemap.xml').then((ok) => ok || existe(base + '/sitemap_index.xml')).then((ok) => ok || existe(base + '/wp-sitemap.xml')),
         pageSpeed(url, env.PSI_KEY),
       ]);
-      if (!site.ok || !site.html) return json({ erro: `Não foi possível abrir o site (${site.estado || site.erro}). Confirme o endereço.` }, 502, h);
+      if (site.bloqueado) {
+        // o site barra leituras automáticas: só seguimos se o Google (PageSpeed) conseguiu abri-lo
+        if (!psi || psi.performance == null || psi.bloqueado) {
+          return json({ erro: `Este site tem uma proteção ${site.bloqueado} contra acessos automáticos e nem o Google conseguiu abri-lo. Não é possível analisá-lo com a TurboAnálise. Pode analisá-lo à mão em pagespeed.web.dev.` }, 422, h);
+        }
+      } else if (!site.ok || !site.html) {
+        const motivo = site.estado === 404 ? 'a página não existe (404)' : site.estado ? `o site respondeu com erro ${site.estado}` : 'o site não respondeu';
+        return json({ erro: `Não foi possível abrir o site: ${motivo}. Confirme o endereço.` }, 502, h);
+      }
 
       // Lê os contentores públicos do Google Tag Manager para confirmar Pixel, GA4 e Google Ads
       let gtm = null;
-      const ids = idsGTM(site.html);
+      const ids = idsGTM(site.html || '');
       if (ids.length) {
         const textos = await Promise.all(ids.map((id) => comTimeout(fetch('https://www.googletagmanager.com/gtm.js?id=' + id), 10000).then((r) => (r.ok ? r.text() : '')).catch(() => '')));
         gtm = textos.join('\n') || null;
       }
-      const relatorio = analisar({ url, urlFinal: site.urlFinal, estado: site.estado, html: site.html, tempoResposta: site.tempoResposta, robotsOk, sitemapOk, psi, gtm });
+      const relatorio = analisar({ url, urlFinal: site.urlFinal, estado: site.estado, html: site.html, tempoResposta: site.bloqueado ? null : site.tempoResposta, robotsOk: site.bloqueado ? null : robotsOk, sitemapOk: site.bloqueado ? null : sitemapOk, psi, gtm, bloqueado: !!site.bloqueado });
       const id = novoId();
       relatorio.id = id;
       await env.REPORTS.put('r:' + id, JSON.stringify(relatorio), { expirationTtl: TTL, metadata: { dominio: relatorio.dominio, nota: relatorio.nota, data: relatorio.data } });

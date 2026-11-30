@@ -372,6 +372,7 @@ function render(r) {
       </div>
       ${anel(r.nota)}
     </div>
+    ${r.aviso ? `<div style="background:#2a2214;border:1px solid #4a3a16;border-radius:12px;padding:14px 18px;margin-bottom:18px;font-size:14px;color:#e6dcc6"><b style="color:var(--ouro-claro)">Análise parcial.</b> ${esc(r.aviso)}</div>` : ''}
     <div class="cats">${cats}</div>
     ${prio ? `<section class="bloco"><h2 class="tit">O que corrigir primeiro</h2><p class="desc">Os pontos com mais impacto em contactos e no custo dos anúncios.</p><div class="prio"><ol>${prio}</ol></div></section>` : ''}
     <div class="legenda"><span><i style="background:var(--ok)"></i>Correto</span><span><i style="background:var(--aviso)"></i>A melhorar</span><span><i style="background:var(--falha)"></i>Em falta</span><span><i style="background:var(--incerto)"></i>Por confirmar</span></div>

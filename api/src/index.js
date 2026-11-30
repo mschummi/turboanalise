@@ -42,6 +42,11 @@ async function buscarSite(url) {
     const r = await comTimeout(fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html', 'Accept-Language': 'pt-PT,pt;q=0.9' }, redirect: 'follow' }), 15000);
     const tempo = Date.now() - t0;
     const html = (await r.text()).slice(0, 3_000_000);
+    const protecao = r.headers.get('x-vercel-mitigated') ? 'Vercel'
+      : r.headers.get('cf-mitigated') || /<title>Just a moment|cf-chl-|challenge-platform/i.test(html) ? 'Cloudflare'
+      : /Vercel Security Checkpoint/i.test(html) ? 'Vercel'
+      : [403, 429, 503].includes(r.status) && /captcha|are you human|access denied|sucuri|ddos-guard/i.test(html) ? 'anti-robô' : null;
+    if (protecao) return { ok: false, bloqueado: protecao, estado: r.status, urlFinal: r.url || url, html: '', tempoResposta: tempo };
     return { ok: r.ok, estado: r.status, urlFinal: r.url || url, html, tempoResposta: tempo };
   } catch (e) {
     // https falhou? tenta http
@@ -105,16 +110,24 @@ export default {
         existe(base + '/sitemap.xml').then((ok) => ok || existe(base + '/sitemap_index.xml')).then((ok) => ok || existe(base + '/wp-sitemap.xml')),
         pageSpeed(url, env.PSI_KEY),
       ]);
-      if (!site.ok || !site.html) return json({ erro: `Não foi possível abrir o site (${site.estado || site.erro}). Confirme o endereço.` }, 502, h);
+      if (site.bloqueado) {
+        // o site barra leituras automáticas: só seguimos se o Google (PageSpeed) conseguiu abri-lo
+        if (!psi || psi.performance == null || psi.bloqueado) {
+          return json({ erro: `Este site tem uma proteção ${site.bloqueado} contra acessos automáticos e nem o Google conseguiu abri-lo. Não é possível analisá-lo com a TurboAnálise. Pode analisá-lo à mão em pagespeed.web.dev.` }, 422, h);
+        }
+      } else if (!site.ok || !site.html) {
+        const motivo = site.estado === 404 ? 'a página não existe (404)' : site.estado ? `o site respondeu com erro ${site.estado}` : 'o site não respondeu';
+        return json({ erro: `Não foi possível abrir o site: ${motivo}. Confirme o endereço.` }, 502, h);
+      }
 
       // Lê os contentores públicos do Google Tag Manager para confirmar Pixel, GA4 e Google Ads
       let gtm = null;
-      const ids = idsGTM(site.html);
+      const ids = idsGTM(site.html || '');
       if (ids.length) {
         const textos = await Promise.all(ids.map((id) => comTimeout(fetch('https://www.googletagmanager.com/gtm.js?id=' + id), 10000).then((r) => (r.ok ? r.text() : '')).catch(() => '')));
         gtm = textos.join('\n') || null;
       }
-      const relatorio = analisar({ url, urlFinal: site.urlFinal, estado: site.estado, html: site.html, tempoResposta: site.tempoResposta, robotsOk, sitemapOk, psi, gtm });
+      const relatorio = analisar({ url, urlFinal: site.urlFinal, estado: site.estado, html: site.html, tempoResposta: site.bloqueado ? null : site.tempoResposta, robotsOk: site.bloqueado ? null : robotsOk, sitemapOk: site.bloqueado ? null : sitemapOk, psi, gtm, bloqueado: !!site.bloqueado });
       const id = novoId();
       relatorio.id = id;
       await env.REPORTS.put('r:' + id, JSON.stringify(relatorio), { expirationTtl: TTL, metadata: { dominio: relatorio.dominio, nota: relatorio.nota, data: relatorio.data } });

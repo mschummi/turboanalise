@@ -100,11 +100,14 @@ export function extrairPSI(json) {
     pesoTotal: num('total-byte-weight'),
     screenshot: a['final-screenshot']?.details?.data || null,
     rede,
+    auditorias: Object.fromEntries(['document-title', 'meta-description', 'html-has-lang', 'viewport', 'is-crawlable', 'canonical', 'image-alt', 'is-on-https']
+      .filter((k) => a[k] && a[k].scoreDisplayMode !== 'notApplicable').map((k) => [k, a[k].score])),
+    bloqueado: rede.length < 15 && rede.some((u) => /vercel\/security|challenge-platform|cdn-cgi\/challenge|captcha|ddos-guard|sucuri/i.test(u)),
   };
 }
 
 // ---------- análise ----------
-export function analisar({ url, urlFinal, estado, html, tempoResposta, robotsOk, sitemapOk, psi, gtm }) {
+export function analisar({ url, urlFinal, estado, html, tempoResposta, robotsOk, sitemapOk, psi, gtm, bloqueado }) {
   html = html || '';
   const e = extrair(html);
   const rede = psi?.rede || null;
@@ -121,7 +124,7 @@ export function analisar({ url, urlFinal, estado, html, tempoResposta, robotsOk,
   const pixel = detetar('metaPixel', h, rede, gtm);
   add({ id: 'pixel', cat: 'rastreamento', peso: 5, valor: viaGTM(pixel),
     titulo: 'Meta Pixel (Facebook e Instagram)',
-    ok: pixel === 'html' ? 'Pixel da Meta instalado.' : 'Pixel da Meta ativo, configurado no Google Tag Manager.',
+    ok: pixel === 'html' ? 'Pixel da Meta instalado.' : pixel === 'gtm' ? 'Pixel da Meta ativo, configurado no Google Tag Manager.' : 'Pixel da Meta ativo (confirmado nos pedidos da página).',
     falha: temGTM && gtm ? 'O Pixel da Meta não está no site nem no Google Tag Manager publicado.' : 'Não encontrámos o Pixel da Meta.',
     incerto: 'Existe Google Tag Manager, mas não foi possível confirmar se o Pixel da Meta está lá dentro.',
     impacto: 'Sem Pixel, a Meta não sabe quem pediu contacto. Não otimiza para quem converte, não faz remarketing e o custo por lead sobe.',
@@ -315,6 +318,30 @@ export function analisar({ url, urlFinal, estado, html, tempoResposta, robotsOk,
     falha: /^pt-br$/i.test(e.lang) ? 'Idioma definido como português do Brasil (pt-BR). Para Portugal deve ser pt-PT.' : e.lang ? `Idioma definido como "${e.lang}".` : 'Idioma da página não definido.',
     impacto: 'Ajuda o Google a mostrar o site a quem pesquisa em português.', solucao: 'Definir lang="pt-PT".' });
 
+  // ===== site com proteção anti-robô: análise parcial com dados do Google =====
+  if (bloqueado) {
+    const A = psi?.auditorias || {};
+    const viaGoogle = { title: 'document-title', desc: 'meta-description', lang: 'html-has-lang', viewport: 'viewport', index: 'is-crawlable', canonical: 'canonical', alt: 'image-alt', https: 'is-on-https' };
+    const MSG = 'O site bloqueia leituras automáticas, por isso este ponto não foi verificado.';
+    for (const c of checks) {
+      if (['pixel', 'ga4', 'gads', 'cookies', 'chat', 'gtm'].includes(c.id)) {
+        // só a rede registada pelo Google conta; o HTML não foi lido
+        if (!rede) { c.valor = null; c.incerto = MSG; }
+        continue;
+      }
+      if (['perf', 'lcp', 'cls', 'psiseo'].includes(c.id)) continue;
+      const k = viaGoogle[c.id];
+      if (k && A[k] != null) {
+        c.valor = A[k] >= 0.9 ? 1 : 0;
+        c.ok = c.titulo + ': correto (verificado pelo Google).';
+        c.falha = c.titulo + ': com problemas (verificado pelo Google).';
+        continue;
+      }
+      c.valor = null;
+      c.incerto = MSG;
+    }
+  }
+
   // ===== pontuação =====
   for (const c of checks) {
     c.estado = c.valor == null ? 'incerto' : c.valor >= 0.99 ? 'ok' : c.valor > 0 ? 'aviso' : 'falha';
@@ -348,6 +375,7 @@ export function analisar({ url, urlFinal, estado, html, tempoResposta, robotsOk,
     psi: psi ? { performance: psi.performance, seo: psi.seo, acessibilidade: psi.acessibilidade, boasPraticas: psi.boasPraticas, lcp: psi.lcp, fcp: psi.fcp, cls: psi.cls, tbt: psi.tbt, si: psi.si, pesoTotal: psi.pesoTotal } : null,
     screenshot: psi?.screenshot || null,
     tecnologia: tecnologia(h),
+    aviso: bloqueado ? 'Este site tem uma proteção contra acessos automáticos. A análise usou os dados que o Google recolheu ao abrir o site. Os pontos que exigem ler a página diretamente (WhatsApp, formulários, marcações, conteúdo) ficaram por confirmar.' : null,
   };
 }
 
