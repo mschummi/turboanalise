@@ -248,6 +248,8 @@ async function analisar(site) {
 }
 
 async function carregar(id) {
+  $('#v-rel').innerHTML = '<p style="padding:120px 0;text-align:center;color:var(--cinza)">A carregar relatório...</p>';
+  mostrar('v-rel');
   try {
     const url = id === 'demo' ? 'demo.json' : `${CONFIG.API}/api/relatorio?id=${encodeURIComponent(id)}`;
     const r = await fetch(url);
