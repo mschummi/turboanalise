@@ -7,7 +7,7 @@
 //   ACCESS_KEY   opcional; se definida, só quem a tiver pode criar análises
 //   ORIGENS      opcional; origens permitidas no CORS, separadas por vírgula
 // KV: REPORTS
-import { analisar, extrairPSI } from './analyze.js';
+import { analisar, extrairPSI, idsGTM } from './analyze.js';
 
 const UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36 TurboAnalise/1.0';
 const TTL = 60 * 60 * 24 * 365; // relatórios ficam 1 ano
@@ -107,7 +107,14 @@ export default {
       ]);
       if (!site.ok || !site.html) return json({ erro: `Não foi possível abrir o site (${site.estado || site.erro}). Confirme o endereço.` }, 502, h);
 
-      const relatorio = analisar({ url, urlFinal: site.urlFinal, estado: site.estado, html: site.html, tempoResposta: site.tempoResposta, robotsOk, sitemapOk, psi });
+      // Lê os contentores públicos do Google Tag Manager para confirmar Pixel, GA4 e Google Ads
+      let gtm = null;
+      const ids = idsGTM(site.html);
+      if (ids.length) {
+        const textos = await Promise.all(ids.map((id) => comTimeout(fetch('https://www.googletagmanager.com/gtm.js?id=' + id), 10000).then((r) => (r.ok ? r.text() : '')).catch(() => '')));
+        gtm = textos.join('\n') || null;
+      }
+      const relatorio = analisar({ url, urlFinal: site.urlFinal, estado: site.estado, html: site.html, tempoResposta: site.tempoResposta, robotsOk, sitemapOk, psi, gtm });
       const id = novoId();
       relatorio.id = id;
       await env.REPORTS.put('r:' + id, JSON.stringify(relatorio), { expirationTtl: TTL, metadata: { dominio: relatorio.dominio, nota: relatorio.nota, data: relatorio.data } });
