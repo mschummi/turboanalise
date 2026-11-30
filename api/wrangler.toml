@@ -10,4 +10,4 @@ id = "5afd30ccf97940e788923e1d2ca96eca"
 
 [vars]
 # Origem do site no GitHub Pages (CORS). Ex.: https://mschummi.github.io
-ORIGENS = "https://mschummi.github.io"
+ORIGENS = "https://analise.turbotrafego.pt,https://mschummi.github.io"

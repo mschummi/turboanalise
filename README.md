@@ -41,7 +41,7 @@ No `wrangler.toml`, preencher `ORIGENS = "https://mschummi.github.io"` e fazer `
 3. Enviar o conteúdo da pasta `site/` (index.html e demo.json) para a raiz do repositório.
 4. Settings > Pages > Branch `main`, pasta `/ (root)` > Save.
 
-Fica disponível em `https://mschummi.github.io/turboanalise/`.
+Fica disponível em `https://analise.turbotrafego.pt/`.
 
 Opcional: domínio próprio `analise.turbotrafego.pt`, com um registo CNAME para `mschummi.github.io` e o domínio configurado em Settings > Pages. Atualizar `ORIGENS` no Worker.
 
@@ -51,11 +51,11 @@ Opcional: domínio próprio `analise.turbotrafego.pt`, com um registo CNAME para
 2. No fim, o endereço muda para `?r=CODIGO`. Clicar em "Copiar link" e enviar ao lead.
 3. O lead vê o relatório e pode exportar PDF ou falar contigo pelo WhatsApp, com uma mensagem já preenchida com o site e a nota.
 
-Atalho: `.../turboanalise/?site=clinica.pt` começa logo a análise.
+Atalho: `https://analise.turbotrafego.pt/?site=clinica.pt` começa logo a análise.
 
 Lista de relatórios criados: `https://turboanalise-api.NOME.workers.dev/api/lista?k=CHAVE`
 
-Demonstração sem API: `.../turboanalise/?r=demo`
+Demonstração sem API: `https://analise.turbotrafego.pt/?r=demo`
 
 ## O que é analisado
 
