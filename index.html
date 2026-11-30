@@ -156,10 +156,10 @@ footer p{margin-bottom:6px}
     <p>A TurboAnálise verifica rastreamento de anúncios, formas de contacto, velocidade no telemóvel e SEO, e mostra o que está a fazer perder clientes.</p>
     <form class="analisar" id="f">
       <input id="site" type="text" inputmode="url" autocomplete="off" placeholder="endereço do site, ex.: clinica.pt" required>
-      <input id="chave" type="password" placeholder="Chave de acesso" class="oculto">
       <button class="btn" type="submit">Analisar site</button>
     </form>
     <div id="erro" class="erro"></div>
+    <p style="margin-top:14px;font-size:12px"><a href="#" id="sair" style="color:var(--incerto)">Terminar sessão neste browser</a></p>
     <div class="pilares">
       <div class="pilar"><strong>Rastreamento</strong><span>Meta Pixel, Google Analytics 4, Google Ads e Tag Manager.</span></div>
       <div class="pilar"><strong>Conversão</strong><span>WhatsApp, telefone, formulários, marcação online e atendimento automático.</span></div>
@@ -167,6 +167,22 @@ footer p{margin-bottom:6px}
       <div class="pilar"><strong>SEO</strong><span>Títulos, descrição, estrutura, dados de negócio local e indexação.</span></div>
       <div class="pilar"><strong>Confiança</strong><span>HTTPS, cookies e RGPD, Livro de Reclamações e prova social.</span></div>
     </div>
+  </div>
+
+  <!-- PÚBLICO (sem chave) -->
+  <div id="v-publico" class="hero oculto">
+    <h1 class="tit">Análise de desempenho <span>de sites</span></h1>
+    <p>A TurboAnálise é a ferramenta da TurboTráfego para avaliar se um site está preparado para transformar anúncios em clientes. Se recebeu um relatório, abra o link que lhe enviámos.</p>
+    <div class="acoes" style="justify-content:center">
+      <a class="btn" id="pub-wa" target="_blank" rel="noopener">Pedir uma análise ao meu site</a>
+      <a class="btn sec" href="https://agencia.turbotrafego.pt/" target="_blank" rel="noopener">Conhecer a TurboTráfego</a>
+    </div>
+    <form id="f-acesso" class="analisar oculto" style="margin-top:40px">
+      <input id="chave-acesso" type="password" placeholder="Chave de acesso" autocomplete="current-password" required>
+      <button class="btn sec" type="submit">Entrar</button>
+    </form>
+    <div id="erro-acesso" class="erro"></div>
+    <p style="margin-top:50px;font-size:12px"><a href="#" id="abrir-acesso" style="color:var(--incerto);text-decoration:none">Área reservada</a></p>
   </div>
 
   <!-- PROGRESSO -->
@@ -201,9 +217,30 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const virg = (n, d = 1) => Number(n).toFixed(d).replace('.', ',');
 const cor = (n) => (n == null ? 'var(--incerto)' : n >= 8 ? 'var(--ok)' : n >= 5 ? 'var(--aviso)' : 'var(--falha)');
-function mostrar(id) { ['v-inicio', 'v-prog', 'v-rel'].forEach((v) => $('#' + v).classList.toggle('oculto', v !== id)); window.scrollTo(0, 0); }
+function mostrar(id) { ['v-inicio', 'v-publico', 'v-prog', 'v-rel'].forEach((v) => $('#' + v).classList.toggle('oculto', v !== id)); window.scrollTo(0, 0); }
 function guardarChave(k) { try { localStorage.setItem('ta_k', k); } catch {} }
 function lerChave() { try { return localStorage.getItem('ta_k') || ''; } catch { return ''; } }
+function apagarChave() { try { localStorage.removeItem('ta_k'); } catch {} }
+function mostrarPublico(msg, pedirChave) {
+  $('#pub-wa').href = `https://wa.me/${CONFIG.WHATSAPP}?text=${encodeURIComponent('Olá Miguel, gostava de pedir uma TurboAnálise ao meu site.')}`;
+  $('#erro-acesso').textContent = msg || '';
+  $('#f-acesso').classList.toggle('oculto', !pedirChave);
+  mostrar('v-publico');
+}
+function mostrarFormulario() {
+  $('#erro').textContent = '';
+  $('#site').value = '';
+  mostrar('v-inicio');
+  $('#site').focus();
+}
+// decide o que mostrar a partir do endereço
+function encaminhar() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('r')) return carregar(q.get('r'));
+  if (!lerChave()) return mostrarPublico();
+  if (q.get('site')) return analisar(q.get('site'));
+  mostrarFormulario();
+}
 
 const PASSOS = ['A ligar ao site', 'A ler o conteúdo da página', 'A procurar Pixel, Analytics e Google Ads', 'A verificar WhatsApp, formulários e marcações', 'A medir a velocidade no telemóvel (Google)', 'A verificar SEO e dados de negócio local', 'A verificar segurança e RGPD', 'A preparar o relatório'];
 let tempo;
@@ -232,13 +269,13 @@ async function analisar(site) {
     const d = await r.json();
     pararProgresso();
     if (!r.ok) {
+      if (d.precisaChave) { apagarChave(); history.replaceState(null, '', location.pathname); return mostrarPublico('A chave de acesso deixou de ser válida. Introduza-a de novo.', true); }
       mostrar('v-inicio');
       $('#site').value = site;
-      if (d.precisaChave) { $('#chave').classList.remove('oculto'); $('#chave').focus(); }
       $('#erro').textContent = d.erro || 'Não foi possível concluir a análise.';
       return;
     }
-    history.replaceState(null, '', `?r=${d.id}`);
+    history.pushState(null, '', `?r=${d.id}`);
     render(d.relatorio);
   } catch (e) {
     pararProgresso();
@@ -256,8 +293,9 @@ async function carregar(id) {
     if (!r.ok) throw new Error();
     render(await r.json());
   } catch {
-    mostrar('v-inicio');
-    $('#erro').textContent = 'Este relatório não existe ou já foi removido.';
+    history.replaceState(null, '', location.pathname);
+    if (lerChave()) { mostrarFormulario(); $('#erro').textContent = 'Este relatório não existe ou já foi removido.'; }
+    else mostrarPublico('Este relatório não existe ou já foi removido.');
   }
 }
 
@@ -329,6 +367,7 @@ function render(r) {
           <a class="btn" href="${wa}" target="_blank" rel="noopener">Falar com a TurboTráfego</a>
           <button class="btn sec" onclick="window.print()">Exportar PDF</button>
           <button class="btn sec" id="copiar">Copiar link</button>
+          ${lerChave() ? '<button class="btn sec" id="outro">Analisar outro site</button>' : ''}
         </div>
       </div>
       ${anel(r.nota)}
@@ -344,24 +383,42 @@ function render(r) {
       <small>Conversa de 20 minutos, sem compromisso.</small>
     </div>`;
   mostrar('v-rel');
+  if ($('#outro')) $('#outro').onclick = () => { history.pushState(null, '', location.pathname); mostrarFormulario(); };
   $('#copiar').onclick = async () => {
     try { await navigator.clipboard.writeText(location.href); $('#copiar').textContent = 'Link copiado'; } catch { prompt('Copie o link:', location.href); }
   };
 }
 
 // arranque
-const q = new URLSearchParams(location.search);
 $('#f').addEventListener('submit', (e) => {
   e.preventDefault();
   $('#erro').textContent = '';
-  if ($('#chave').value) guardarChave($('#chave').value.trim());
   const s = $('#site').value.trim();
   if (s) analisar(s);
 });
-if (q.get('k')) guardarChave(q.get('k'));
-if (q.get('r')) carregar(q.get('r'));
-else if (q.get('site')) analisar(q.get('site'));
-else mostrar('v-inicio');
+$('#abrir-acesso').addEventListener('click', (e) => { e.preventDefault(); $('#f-acesso').classList.remove('oculto'); $('#chave-acesso').focus(); });
+$('#f-acesso').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const k = $('#chave-acesso').value.trim();
+  $('#erro-acesso').textContent = 'A verificar...';
+  try {
+    // chave certa sem site devolve 400 (endereço inválido); chave errada devolve 401
+    const r = await fetch(`${CONFIG.API}/api/analisar?k=${encodeURIComponent(k)}`);
+    if (r.status === 401) { $('#erro-acesso').textContent = 'Chave de acesso inválida.'; return; }
+    guardarChave(k);
+    $('#chave-acesso').value = '';
+    $('#erro-acesso').textContent = '';
+    mostrarFormulario();
+  } catch { $('#erro-acesso').textContent = 'Falha de ligação. Tente novamente.'; }
+});
+$('#sair').addEventListener('click', (e) => { e.preventDefault(); apagarChave(); mostrarPublico(); });
+window.addEventListener('popstate', encaminhar);
+// compatibilidade: ?k= no endereço guarda a chave e limpa-a do endereço
+(() => {
+  const q = new URLSearchParams(location.search);
+  if (q.get('k')) { guardarChave(q.get('k')); q.delete('k'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '')); }
+})();
+encaminhar();
 </script>
 </body>
 </html>
