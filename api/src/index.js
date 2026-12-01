@@ -9,7 +9,10 @@
 // KV: REPORTS
 import { analisar, extrairPSI, idsGTM } from './analyze.js';
 
-const UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36 TurboAnalise/1.0';
+// Identificação honesta de robô. Alguns servidores cortam a ligação a quem finge ser Chrome sem o ser.
+const UA = 'Mozilla/5.0 (compatible; TurboAnalise/1.0; +https://analise.turbotrafego.pt)';
+// Segunda identificação, usada só se o site recusar a primeira (5xx, 403 ou ligação cortada).
+const UA_ALT = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36';
 const TTL = 60 * 60 * 24 * 365; // relatórios ficam 1 ano
 
 function cors(req, env) {
@@ -36,10 +39,10 @@ async function comTimeout(promessa, ms) {
   return Promise.race([promessa, new Promise((_, rej) => (t = setTimeout(() => rej(new Error('timeout')), ms)))]).finally(() => clearTimeout(t));
 }
 
-async function buscarSite(url) {
+async function buscarSite(url, ua = UA) {
   const t0 = Date.now();
   try {
-    const r = await comTimeout(fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html', 'Accept-Language': 'pt-PT,pt;q=0.9' }, redirect: 'follow' }), 15000);
+    const r = await comTimeout(fetch(url, { headers: { 'User-Agent': ua, Accept: 'text/html', 'Accept-Language': 'pt-PT,pt;q=0.9' }, redirect: 'follow' }), 15000);
     const tempo = Date.now() - t0;
     const html = (await r.text()).slice(0, 3_000_000);
     const protecao = r.headers.get('x-vercel-mitigated') ? 'Vercel'
@@ -51,11 +54,19 @@ async function buscarSite(url) {
   } catch (e) {
     // https falhou? tenta http
     if (url.startsWith('https://')) {
-      const alt = await buscarSite(url.replace('https://', 'http://'));
+      const alt = await buscarSite(url.replace('https://', 'http://'), ua);
       if (alt.ok) return alt;
     }
     return { ok: false, estado: 0, erro: String(e.message || e) };
   }
+}
+
+// Tenta com a identificação normal e, se o site recusar (ligação cortada, 5xx, 403), com uma segunda.
+async function buscarSiteComRetry(url) {
+  const r1 = await buscarSite(url, UA);
+  if (r1.ok || r1.bloqueado || ![0, 403, 500, 502, 503, 504].includes(r1.estado)) return r1;
+  const r2 = await buscarSite(url, UA_ALT);
+  return r2.ok || r2.bloqueado ? r2 : r1;
 }
 
 async function existe(url) {
@@ -105,7 +116,7 @@ export default {
 
       const base = new URL(url).origin;
       const [site, robotsOk, sitemapOk, psi] = await Promise.all([
-        buscarSite(url),
+        buscarSiteComRetry(url),
         existe(base + '/robots.txt'),
         existe(base + '/sitemap.xml').then((ok) => ok || existe(base + '/sitemap_index.xml')).then((ok) => ok || existe(base + '/wp-sitemap.xml')),
         pageSpeed(url, env.PSI_KEY),
