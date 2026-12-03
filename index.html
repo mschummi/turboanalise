@@ -276,7 +276,8 @@ async function analisar(site) {
       return;
     }
     history.pushState(null, '', `?r=${d.id}`);
-    render(d.relatorio);
+    analisadosAgora.add(d.id);
+    render(d.relatorio, true);
   } catch (e) {
     pararProgresso();
     mostrar('v-inicio');
@@ -291,7 +292,7 @@ async function carregar(id) {
     const url = id === 'demo' ? 'demo.json' : `${CONFIG.API}/api/relatorio?id=${encodeURIComponent(id)}`;
     const r = await fetch(url);
     if (!r.ok) throw new Error();
-    render(await r.json());
+    render(await r.json(), analisadosAgora.has(id));
   } catch {
     history.replaceState(null, '', location.pathname);
     if (lerChave()) { mostrarFormulario(); $('#erro').textContent = 'Este relatório não existe ou já foi removido.'; }
@@ -307,7 +308,10 @@ function anel(n) {
 }
 const ICONE = { ok: '✓', aviso: '!', falha: '✕', incerto: '?' };
 
-function render(r) {
+// Ids analisados nesta sessão do separador (só estes mostram "Analisar outro site"; links abertos de fora nunca).
+const analisadosAgora = new Set();
+
+function render(r, comOutro = false) {
   document.title = `TurboAnálise de ${r.dominio} | TurboTráfego`;
   const data = new Date(r.data).toLocaleDateString('pt-PT', { day: '2-digit', month: 'long', year: 'numeric' });
   const porId = Object.fromEntries(r.checks.map((c) => [c.id, c]));
@@ -367,7 +371,7 @@ function render(r) {
           <a class="btn" href="${wa}" target="_blank" rel="noopener">Falar com a TurboTráfego</a>
           <button class="btn sec" onclick="window.print()">Exportar PDF</button>
           <button class="btn sec" id="copiar">Copiar link</button>
-          ${lerChave() ? '<button class="btn sec" id="outro">Analisar outro site</button>' : ''}
+          ${comOutro && lerChave() ? '<button class="btn sec" id="outro">Analisar outro site</button>' : ''}
         </div>
       </div>
       ${anel(r.nota)}
