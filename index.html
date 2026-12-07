@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>TurboAnálise | TurboTráfego</title>
-<meta name="description" content="Análise de desempenho do site para anúncios, conversão e SEO. Uma ferramenta TurboTráfego.">
+<meta name="description" content="Análise de desempenho do site para anúncios, conversão, SEO e GEO. Uma ferramenta TurboTráfego.">
 <meta property="og:title" content="TurboAnálise | Análise de desempenho do seu site">
 <meta property="og:description" content="Veja se o seu site está preparado para transformar anúncios em clientes.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%231A1A1A%22/%3E%3Ctext x=%2216%22 y=%2223%22 font-size=%2219%22 font-family=%22Arial Black,sans-serif%22 text-anchor=%22middle%22 fill=%22%23B8860B%22%3ET%3C/text%3E%3C/svg%3E">
@@ -153,7 +153,7 @@ footer p{margin-bottom:6px}
   <!-- INÍCIO -->
   <div id="v-inicio" class="hero oculto">
     <h1 class="tit">O seu site está pronto para <span>transformar anúncios em clientes?</span></h1>
-    <p>A TurboAnálise verifica rastreamento de anúncios, formas de contacto, velocidade no telemóvel e SEO, e mostra o que está a fazer perder clientes.</p>
+    <p>A TurboAnálise verifica rastreamento de anúncios, formas de contacto, velocidade no telemóvel, SEO e visibilidade nas respostas de IA (GEO), e mostra o que está a fazer perder clientes.</p>
     <form class="analisar" id="f">
       <input id="site" type="text" inputmode="url" autocomplete="off" placeholder="endereço do site, ex.: clinica.pt" required>
       <button class="btn" type="submit">Analisar site</button>
@@ -165,6 +165,7 @@ footer p{margin-bottom:6px}
       <div class="pilar"><strong>Conversão</strong><span>WhatsApp, telefone, formulários, marcação online e atendimento automático.</span></div>
       <div class="pilar"><strong>Velocidade</strong><span>Dados reais do Google para telemóvel.</span></div>
       <div class="pilar"><strong>SEO</strong><span>Títulos, descrição, estrutura, dados de negócio local e indexação.</span></div>
+      <div class="pilar"><strong>GEO</strong><span>Se o ChatGPT, o Gemini e o Perplexity conseguem ler e recomendar o site.</span></div>
       <div class="pilar"><strong>Confiança</strong><span>HTTPS, cookies e RGPD, Livro de Reclamações e prova social.</span></div>
     </div>
   </div>
@@ -242,7 +243,7 @@ function encaminhar() {
   mostrarFormulario();
 }
 
-const PASSOS = ['A ligar ao site', 'A ler o conteúdo da página', 'A procurar Pixel, Analytics e Google Ads', 'A verificar WhatsApp, formulários e marcações', 'A medir a velocidade no telemóvel (Google)', 'A verificar SEO e dados de negócio local', 'A verificar segurança e RGPD', 'A preparar o relatório'];
+const PASSOS = ['A ligar ao site', 'A ler o conteúdo da página', 'A procurar Pixel, Analytics e Google Ads', 'A verificar WhatsApp, formulários e marcações', 'A medir a velocidade no telemóvel (Google)', 'A verificar SEO e dados de negócio local', 'A verificar a visibilidade para IA (GEO)', 'A verificar segurança e RGPD', 'A preparar o relatório'];
 let tempo;
 function iniciarProgresso(dom) {
   mostrar('v-prog');

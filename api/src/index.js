@@ -69,6 +69,16 @@ async function buscarSiteComRetry(url) {
   return r2.ok || r2.bloqueado ? r2 : r1;
 }
 
+// Lê um ficheiro de texto (robots.txt). Devolve o texto, ou null se não existir ou for uma página HTML.
+async function lerTexto(url) {
+  try {
+    const r = await comTimeout(fetch(url, { headers: { 'User-Agent': UA }, redirect: 'follow' }), 8000);
+    if (!r.ok) return null;
+    const t = (await r.text()).slice(0, 20000);
+    return /<html|<!doctype/i.test(t.slice(0, 500)) ? null : t;
+  } catch { return null; }
+}
+
 async function existe(url) {
   try {
     const r = await comTimeout(fetch(url, { headers: { 'User-Agent': UA }, redirect: 'follow' }), 8000);
@@ -115,9 +125,10 @@ export default {
       if (!url) return json({ erro: 'Endereço inválido. Exemplo: clinica.pt' }, 400, h);
 
       const base = new URL(url).origin;
-      const [site, robotsOk, sitemapOk, psi] = await Promise.all([
+      const [site, robotsTxt, llmsOk, sitemapOk, psi] = await Promise.all([
         buscarSiteComRetry(url),
-        existe(base + '/robots.txt'),
+        lerTexto(base + '/robots.txt'),
+        existe(base + '/llms.txt'),
         existe(base + '/sitemap.xml').then((ok) => ok || existe(base + '/sitemap_index.xml')).then((ok) => ok || existe(base + '/wp-sitemap.xml')),
         pageSpeed(url, env.PSI_KEY),
       ]);
@@ -138,7 +149,7 @@ export default {
         const textos = await Promise.all(ids.map((id) => comTimeout(fetch('https://www.googletagmanager.com/gtm.js?id=' + id), 10000).then((r) => (r.ok ? r.text() : '')).catch(() => '')));
         gtm = textos.join('\n') || null;
       }
-      const relatorio = analisar({ url, urlFinal: site.urlFinal, estado: site.estado, html: site.html, tempoResposta: site.bloqueado ? null : site.tempoResposta, robotsOk: site.bloqueado ? null : robotsOk, sitemapOk: site.bloqueado ? null : sitemapOk, psi, gtm, bloqueado: !!site.bloqueado });
+      const relatorio = analisar({ url, urlFinal: site.urlFinal, estado: site.estado, html: site.html, tempoResposta: site.bloqueado ? null : site.tempoResposta, robotsOk: site.bloqueado ? null : robotsTxt != null, robotsTxt: site.bloqueado ? null : robotsTxt, llmsOk: site.bloqueado ? null : llmsOk, sitemapOk: site.bloqueado ? null : sitemapOk, psi, gtm, bloqueado: !!site.bloqueado });
       const id = novoId();
       relatorio.id = id;
       await env.REPORTS.put('r:' + id, JSON.stringify(relatorio), { expirationTtl: TTL, metadata: { dominio: relatorio.dominio, nota: relatorio.nota, data: relatorio.data } });

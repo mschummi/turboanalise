@@ -61,11 +61,12 @@ Demonstração sem API: `https://analise.turbotrafego.pt/?r=demo`
 
 | Categoria | Peso | Verificações |
 |---|---|---|
-| Rastreamento de Anúncios | 25% | Meta Pixel, GA4, Google Ads, Tag Manager |
-| Conversão e Contacto | 25% | WhatsApp, telefone clicável, formulário, marcação online, chat ou IA, chamadas para ação |
-| Velocidade e Mobile | 20% | Nota mobile do Google, LCP, CLS, resposta do servidor, viewport |
-| SEO | 20% | Título, meta descrição, H1, alt das imagens, canónico, noindex, robots.txt, sitemap, dados estruturados, Open Graph, quantidade de texto, nota SEO do Google |
-| Confiança e Legal | 10% | HTTPS, consentimento de cookies, política de privacidade, Livro de Reclamações, prova social, idioma |
+| Rastreamento de Anúncios | 22% | Meta Pixel, GA4, Google Ads, Tag Manager |
+| Conversão e Contacto | 22% | WhatsApp, telefone clicável, formulário, marcação online, chat ou IA, chamadas para ação |
+| Velocidade e Mobile | 16% | Nota mobile do Google, LCP, CLS, resposta do servidor, viewport |
+| SEO | 17% | Título, meta descrição, H1, alt das imagens, canónico, noindex, robots.txt, sitemap, dados estruturados, Open Graph, quantidade de texto, nota SEO do Google |
+| Confiança e Legal | 8% | HTTPS, consentimento de cookies, política de privacidade, Livro de Reclamações, prova social, idioma |
+| GEO (Pesquisa por IA) | 15% | Acesso dos robôs de IA no robots.txt (GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot, Google-Extended), llms.txt, dados estruturados (negócio, serviços, FAQ, avaliações), perguntas e respostas diretas, texto legível sem JavaScript, ligação às redes e ao Google Maps, estrutura de títulos, datas de atualização |
 
 Tags carregadas pelo Tag Manager são confirmadas pelos pedidos de rede que o Google regista. Se esses dados faltarem, o ponto aparece como "Por confirmar" e não como falha.
 

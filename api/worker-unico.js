@@ -3,12 +3,45 @@
 const VERSAO = '1.0';
 
 const CATEGORIAS = {
-  rastreamento: { nome: 'Rastreamento de Anúncios', peso: 25, descricao: 'Se os anúncios conseguem medir e otimizar resultados.' },
-  conversao: { nome: 'Conversão e Contacto', peso: 25, descricao: 'Se quem chega ao site tem formas fáceis de se tornar cliente.' },
-  velocidade: { nome: 'Velocidade e Mobile', peso: 20, descricao: 'Velocidade no telemóvel, onde chega a maioria do tráfego pago.' },
-  seo: { nome: 'SEO', peso: 20, descricao: 'Se o Google percebe e mostra bem o site nas pesquisas.' },
-  confianca: { nome: 'Confiança e Legal', peso: 10, descricao: 'Segurança, RGPD e sinais que dão confiança ao visitante.' },
+  rastreamento: { nome: 'Rastreamento de Anúncios', peso: 22, descricao: 'Se os anúncios conseguem medir e otimizar resultados.' },
+  conversao: { nome: 'Conversão e Contacto', peso: 22, descricao: 'Se quem chega ao site tem formas fáceis de se tornar cliente.' },
+  velocidade: { nome: 'Velocidade e Mobile', peso: 16, descricao: 'Velocidade no telemóvel, onde chega a maioria do tráfego pago.' },
+  seo: { nome: 'SEO', peso: 17, descricao: 'Se o Google percebe e mostra bem o site nas pesquisas.' },
+  confianca: { nome: 'Confiança e Legal', peso: 8, descricao: 'Segurança, RGPD e sinais que dão confiança ao visitante.' },
+  geo: { nome: 'GEO (Pesquisa por IA)', peso: 15, descricao: 'Se o ChatGPT, o Gemini, o Perplexity e as respostas de IA do Google conseguem ler o site e recomendá-lo.' },
 };
+
+// Robôs de IA que contam para o GEO (pesquisa e citação em respostas de IA)
+const ROBOS_IA = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'anthropic-ai', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended', 'CCBot'];
+// Principais: se estes estiverem bloqueados, o site fica fora das respostas de IA
+const ROBOS_PRINCIPAIS = ['GPTBot', 'OAI-SearchBot', 'ClaudeBot', 'PerplexityBot', 'Google-Extended'];
+
+// Lê o robots.txt e devolve os robôs de IA com acesso bloqueado à raiz do site
+function robosIABloqueados(txt) {
+  if (txt == null) return [];
+  const grupos = []; // { agentes: [], bloqueiaTudo: bool, permiteRaiz: bool }
+  let atual = null, leuRegra = false;
+  for (const bruta of txt.split(/\r?\n/)) {
+    const linha = bruta.replace(/#.*/, '').trim();
+    const m = linha.match(/^([A-Za-z-]+)\s*:\s*(.*)$/);
+    if (!m) continue;
+    const k = m[1].toLowerCase(), v = m[2].trim();
+    if (k === 'user-agent') {
+      if (!atual || leuRegra) { atual = { agentes: [], bloqueiaTudo: false, permiteRaiz: false }; grupos.push(atual); leuRegra = false; }
+      atual.agentes.push(v.toLowerCase());
+    } else if (atual && (k === 'disallow' || k === 'allow')) {
+      leuRegra = true;
+      if (k === 'disallow' && v === '/') atual.bloqueiaTudo = true;
+      if (k === 'allow' && v === '/') atual.permiteRaiz = true;
+    }
+  }
+  const bloqueia = (g) => g.bloqueiaTudo && !g.permiteRaiz;
+  const geral = grupos.filter((g) => g.agentes.includes('*')).some(bloqueia);
+  return ROBOS_IA.filter((r) => {
+    const proprio = grupos.filter((g) => g.agentes.includes(r.toLowerCase()));
+    return proprio.length ? proprio.some(bloqueia) : geral;
+  });
+}
 
 // ---------- utilitários ----------
 const dec = (n, d = 1) => n.toFixed(d).replace('.', ',');
@@ -108,7 +141,7 @@ function extrairPSI(json) {
 }
 
 // ---------- análise ----------
-function analisar({ url, urlFinal, estado, html, tempoResposta, robotsOk, sitemapOk, psi, gtm, bloqueado }) {
+function analisar({ url, urlFinal, estado, html, tempoResposta, robotsOk, robotsTxt, llmsOk, sitemapOk, psi, gtm, bloqueado }) {
   html = html || '';
   const e = extrair(html);
   const rede = psi?.rede || null;
@@ -319,6 +352,65 @@ function analisar({ url, urlFinal, estado, html, tempoResposta, robotsOk, sitema
     falha: /^pt-br$/i.test(e.lang) ? 'Idioma definido como português do Brasil (pt-BR). Para Portugal deve ser pt-PT.' : e.lang ? `Idioma definido como "${e.lang}".` : 'Idioma da página não definido.',
     impacto: 'Ajuda o Google a mostrar o site a quem pesquisa em português.', solucao: 'Definir lang="pt-PT".' });
 
+
+  // ===== GEO (otimização para pesquisa por IA) =====
+  const bloq = robosIABloqueados(robotsTxt);
+  const bloqPrinc = bloq.filter((r) => ROBOS_PRINCIPAIS.includes(r));
+  add({ id: 'robosia', cat: 'geo', peso: 4, valor: robotsTxt == null && robotsOk == null ? null : bloqPrinc.length === 0 ? (bloq.length ? 0.75 : 1) : bloqPrinc.length >= 3 ? 0 : 0.25,
+    titulo: 'Acesso dos robôs de IA',
+    ok: bloq.length ? `Os principais robôs de IA podem ler o site (bloqueados: ${bloq.join(', ')}).` : 'Os robôs do ChatGPT, Claude, Perplexity e Google IA podem ler o site.',
+    falha: bloqPrinc.length ? `O site bloqueia robôs de IA (${bloqPrinc.join(', ')}). Não aparece nas respostas dessas ferramentas.` : `Bloqueia alguns robôs de IA (${bloq.join(', ')}), mas os principais conseguem ler o site.`,
+    impacto: 'Se o robô não pode ler o site, o ChatGPT, o Perplexity e as respostas de IA do Google não o conseguem recomendar.',
+    solucao: 'Remover o bloqueio no robots.txt aos robôs de pesquisa de IA (OAI-SearchBot, PerplexityBot, ClaudeBot, Google-Extended).' });
+  add({ id: 'llms', cat: 'geo', peso: 1, valor: llmsOk == null ? null : llmsOk ? 1 : 0,
+    titulo: 'Ficheiro llms.txt', ok: 'llms.txt presente.', falha: 'Sem ficheiro llms.txt.',
+    impacto: 'Resume o negócio para as IAs. Ainda não há prova de que as principais plataformas o usem, por isso tem peso baixo, mas custa pouco a fazer.',
+    solucao: 'Criar /llms.txt com quem é o negócio, serviços, zona e contactos, em texto simples.' });
+  const tiposLD = (ld.match(/"@type"\s*:\s*(\[[^\]]*\]|"[^"]*")/g) || []).join(' ');
+  const temNegocio = /LocalBusiness|MedicalBusiness|MedicalClinic|HealthAndBeautyBusiness|BeautySalon|DaySpa|Dentist|Physician|RealEstateAgent|HomeAndConstructionBusiness|ProfessionalService|Organization|Store/i.test(tiposLD);
+  const temRico = /FAQPage|Service|AggregateRating|Review|Person|Offer|Product|MedicalProcedure|Article|BlogPosting|HowTo/i.test(tiposLD);
+  add({ id: 'schemaia', cat: 'geo', peso: 3, valor: temNegocio && temRico ? 1 : temNegocio || temRico ? 0.5 : 0,
+    titulo: 'Dados estruturados para IA',
+    ok: 'Negócio e serviços, perguntas ou avaliações descritos em dados estruturados.',
+    falha: temNegocio ? 'Identifica o negócio, mas faltam serviços, perguntas frequentes ou avaliações em dados estruturados.' : temRico ? 'Tem dados estruturados, mas não identificam o negócio.' : 'Sem dados estruturados.',
+    impacto: 'As IAs usam estes dados para perceber quem é o negócio, o que faz e onde. Sem eles, têm de adivinhar.',
+    solucao: 'Marcar o negócio (LocalBusiness), os serviços (Service) e as perguntas frequentes (FAQPage) em JSON-LD.' });
+  const titulosPerg = (html.match(/<h[2-4]\b[^>]*>[\s\S]*?<\/h[2-4]>/gi) || []).map((x) => decode(x.replace(/<[^>]+>/g, ' '))).filter((x) => /\?\s*$/.test(x));
+  const faqLD = /FAQPage/i.test(tiposLD);
+  const nPerg = titulosPerg.length + (faqLD && !titulosPerg.length ? 3 : 0);
+  add({ id: 'perguntas', cat: 'geo', peso: 3, valor: nPerg >= 3 ? 1 : nPerg >= 1 ? 0.5 : 0,
+    titulo: 'Perguntas e respostas diretas',
+    ok: `${nPerg >= 3 ? 'Várias' : 'Algumas'} perguntas frequentes respondidas na página.`, falha: 'Sem perguntas frequentes com respostas diretas.',
+    impacto: 'As IAs citam respostas curtas a perguntas concretas ("quanto custa", "como funciona"). Sem elas, o concorrente é citado.',
+    solucao: 'Secção de perguntas frequentes com respostas de 2 a 3 frases, em títulos escritos como pergunta.' });
+  const raiz = /<div[^>]+id=["'](root|app|__next|__nuxt)["']/i.test(html);
+  add({ id: 'semjs', cat: 'geo', peso: 3, valor: e.palavras >= 150 ? 1 : e.palavras >= 50 ? 0.5 : 0,
+    titulo: 'Texto visível sem JavaScript',
+    ok: `${e.palavras} palavras legíveis diretamente no código da página.`,
+    falha: raiz && e.palavras < 150 ? 'O conteúdo só aparece depois de correr JavaScript. A maioria dos robôs de IA não o vê.' : `Só ${e.palavras} palavras legíveis no código da página.`,
+    impacto: 'Os robôs de IA, ao contrário do Google, quase nunca executam JavaScript. Um site que "monta" o texto no browser fica vazio para eles.',
+    solucao: 'Gerar o texto no servidor (renderização no servidor ou HTML estático) para os serviços e contactos.' });
+  const sociais = new Set(hrefs.map((x) => (x.match(/(facebook|instagram|linkedin|youtube|tiktok)\.com/i) || [])[1]?.toLowerCase()).filter(Boolean));
+  const sameAs = /sameAs/i.test(ld);
+  add({ id: 'entidade', cat: 'geo', peso: 2, valor: sameAs || sociais.size >= 2 ? 1 : sociais.size === 1 ? 0.5 : 0,
+    titulo: 'Identidade do negócio ligada às redes',
+    ok: sameAs ? 'Perfis oficiais ligados nos dados estruturados.' : `Ligações a ${[...sociais].join(', ')}.`,
+    falha: sociais.size ? 'Só uma rede social ligada ao site.' : 'O site não liga a perfis oficiais do negócio.',
+    impacto: 'As IAs confirmam que um negócio existe cruzando o site com as redes e o Google. Quanto mais ligações, mais confiança.',
+    solucao: 'Ligar Instagram, Facebook, LinkedIn e Google no rodapé e em sameAs nos dados estruturados.' });
+  const maps = hrefs.some((x) => /google\.[a-z.]+\/maps|maps\.app\.goo\.gl|g\.page|goo\.gl\/maps/i.test(x)) || /google\.[a-z.]+\/maps/i.test(L);
+  add({ id: 'maps', cat: 'geo', peso: 1, valor: maps ? 1 : 0,
+    titulo: 'Ligação ao Perfil de Empresa Google', ok: 'Ligação ao Google Maps presente.', falha: 'Sem ligação ao Google Maps ou Perfil de Empresa.',
+    impacto: 'Para pesquisas locais por IA ("clínica perto de mim") o perfil Google é uma fonte central.', solucao: 'Incluir o mapa e a ligação ao Perfil de Empresa na página de contacto.' });
+  const h2n = e.h2count;
+  add({ id: 'estrutura', cat: 'geo', peso: 2, valor: e.h1s.length >= 1 && h2n >= 3 ? 1 : h2n >= 1 ? 0.5 : 0,
+    titulo: 'Estrutura de títulos clara', ok: `${h2n} secções com título (H2).`, falha: h2n ? `Só ${h2n} secção(ões) com título.` : 'Sem secções com título H2.',
+    impacto: 'As IAs dividem a página pelos títulos para extrair respostas. Texto corrido sem títulos é difícil de citar.', solucao: 'Dividir a página em secções com H2 que descrevam cada serviço ou pergunta.' });
+  const data = /datePublished|dateModified|article:modified_time|article:published_time/i.test(h) || /<time\b[^>]*datetime=/i.test(h);
+  add({ id: 'data', cat: 'geo', peso: 1, valor: data ? 1 : 0,
+    titulo: 'Data de atualização do conteúdo', ok: 'Datas de publicação ou atualização presentes.', falha: 'Sem datas de publicação ou atualização.',
+    impacto: 'As IAs preferem fontes atuais e datadas.', solucao: 'Indicar a data de atualização e marcá-la em datePublished/dateModified.' });
+
   // ===== site com proteção anti-robô: análise parcial com dados do Google =====
   if (bloqueado) {
     const A = psi?.auditorias || {};
@@ -346,7 +438,7 @@ function analisar({ url, urlFinal, estado, html, tempoResposta, robotsOk, sitema
   // ===== pontuação =====
   for (const c of checks) {
     c.estado = c.valor == null ? 'incerto' : c.valor >= 0.99 ? 'ok' : c.valor > 0 ? 'aviso' : 'falha';
-    c.texto = c.estado === 'ok' ? c.ok : c.estado === 'incerto' ? c.incerto : c.falha;
+    c.texto = c.estado === 'ok' ? c.ok : c.estado === 'incerto' ? (c.incerto || 'Não foi possível verificar este ponto.') : c.falha;
     c.prioridade = c.valor == null ? 0 : c.peso * (1 - c.valor) * CATEGORIAS[c.cat].peso;
   }
   const categorias = {};
@@ -469,6 +561,16 @@ async function buscarSiteComRetry(url) {
   return r2.ok || r2.bloqueado ? r2 : r1;
 }
 
+// Lê um ficheiro de texto (robots.txt). Devolve o texto, ou null se não existir ou for uma página HTML.
+async function lerTexto(url) {
+  try {
+    const r = await comTimeout(fetch(url, { headers: { 'User-Agent': UA }, redirect: 'follow' }), 8000);
+    if (!r.ok) return null;
+    const t = (await r.text()).slice(0, 20000);
+    return /<html|<!doctype/i.test(t.slice(0, 500)) ? null : t;
+  } catch { return null; }
+}
+
 async function existe(url) {
   try {
     const r = await comTimeout(fetch(url, { headers: { 'User-Agent': UA }, redirect: 'follow' }), 8000);
@@ -515,9 +617,10 @@ export default {
       if (!url) return json({ erro: 'Endereço inválido. Exemplo: clinica.pt' }, 400, h);
 
       const base = new URL(url).origin;
-      const [site, robotsOk, sitemapOk, psi] = await Promise.all([
+      const [site, robotsTxt, llmsOk, sitemapOk, psi] = await Promise.all([
         buscarSiteComRetry(url),
-        existe(base + '/robots.txt'),
+        lerTexto(base + '/robots.txt'),
+        existe(base + '/llms.txt'),
         existe(base + '/sitemap.xml').then((ok) => ok || existe(base + '/sitemap_index.xml')).then((ok) => ok || existe(base + '/wp-sitemap.xml')),
         pageSpeed(url, env.PSI_KEY),
       ]);
@@ -538,7 +641,7 @@ export default {
         const textos = await Promise.all(ids.map((id) => comTimeout(fetch('https://www.googletagmanager.com/gtm.js?id=' + id), 10000).then((r) => (r.ok ? r.text() : '')).catch(() => '')));
         gtm = textos.join('\n') || null;
       }
-      const relatorio = analisar({ url, urlFinal: site.urlFinal, estado: site.estado, html: site.html, tempoResposta: site.bloqueado ? null : site.tempoResposta, robotsOk: site.bloqueado ? null : robotsOk, sitemapOk: site.bloqueado ? null : sitemapOk, psi, gtm, bloqueado: !!site.bloqueado });
+      const relatorio = analisar({ url, urlFinal: site.urlFinal, estado: site.estado, html: site.html, tempoResposta: site.bloqueado ? null : site.tempoResposta, robotsOk: site.bloqueado ? null : robotsTxt != null, robotsTxt: site.bloqueado ? null : robotsTxt, llmsOk: site.bloqueado ? null : llmsOk, sitemapOk: site.bloqueado ? null : sitemapOk, psi, gtm, bloqueado: !!site.bloqueado });
       const id = novoId();
       relatorio.id = id;
       await env.REPORTS.put('r:' + id, JSON.stringify(relatorio), { expirationTtl: TTL, metadata: { dominio: relatorio.dominio, nota: relatorio.nota, data: relatorio.data } });
