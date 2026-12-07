@@ -39,16 +39,26 @@ async function comTimeout(promessa, ms) {
   return Promise.race([promessa, new Promise((_, rej) => (t = setTimeout(() => rej(new Error('timeout')), ms)))]).finally(() => clearTimeout(t));
 }
 
+// Deteta páginas de desafio anti-robô. Uma página 200 com conteúdo real não é um desafio, mesmo que a
+// Cloudflare lhe injete o script passivo /cdn-cgi/challenge-platform/ (acontece em muitos sites normais).
+export function detetarProtecao(estado, headers, html) {
+  const h = (k) => (typeof headers.get === 'function' ? headers.get(k) : headers[k]);
+  if (h('x-vercel-mitigated') || /Vercel Security Checkpoint/i.test(html)) return 'Vercel';
+  if (h('cf-mitigated') || /<title>\s*(Just a moment|Attention Required!)|id=["']challenge-form["']|cf-browser-verification/i.test(html)) return 'Cloudflare';
+  if ([403, 429, 503].includes(estado)) {
+    if (/challenge-platform|cf-chl-/i.test(html)) return 'Cloudflare';
+    if (/captcha|are you human|access denied|sucuri|ddos-guard/i.test(html)) return 'anti-robô';
+  }
+  return null;
+}
+
 async function buscarSite(url, ua = UA) {
   const t0 = Date.now();
   try {
     const r = await comTimeout(fetch(url, { headers: { 'User-Agent': ua, Accept: 'text/html', 'Accept-Language': 'pt-PT,pt;q=0.9' }, redirect: 'follow' }), 15000);
     const tempo = Date.now() - t0;
     const html = (await r.text()).slice(0, 3_000_000);
-    const protecao = r.headers.get('x-vercel-mitigated') ? 'Vercel'
-      : r.headers.get('cf-mitigated') || /<title>Just a moment|cf-chl-|challenge-platform/i.test(html) ? 'Cloudflare'
-      : /Vercel Security Checkpoint/i.test(html) ? 'Vercel'
-      : [403, 429, 503].includes(r.status) && /captcha|are you human|access denied|sucuri|ddos-guard/i.test(html) ? 'anti-robô' : null;
+    const protecao = detetarProtecao(r.status, r.headers, html);
     if (protecao) return { ok: false, bloqueado: protecao, estado: r.status, urlFinal: r.url || url, html: '', tempoResposta: tempo };
     return { ok: r.ok, estado: r.status, urlFinal: r.url || url, html, tempoResposta: tempo };
   } catch (e) {

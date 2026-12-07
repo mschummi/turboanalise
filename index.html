@@ -42,8 +42,10 @@ header.top .wrap{display:flex;align-items:center;justify-content:space-between;h
 form.analisar{display:flex;gap:10px;max-width:620px;margin:0 auto;flex-wrap:wrap}
 form.analisar input{flex:1;min-width:220px;background:var(--cartao);border:1px solid var(--linha);color:var(--branco);border-radius:10px;padding:14px 16px;font:16px Inter,sans-serif;outline:none}
 form.analisar input:focus{border-color:var(--ouro)}
-.erro{color:var(--falha);margin-top:14px;font-size:14px}
-.pilares{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:60px;text-align:left}
+.erro{color:var(--falha);margin:14px auto 0;font-size:14px;max-width:620px}
+.pilares{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:60px;text-align:left}
+@media(max-width:820px){.pilares{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:480px){.pilares{grid-template-columns:1fr}}
 .pilar{background:var(--cartao);border:1px solid var(--linha);border-radius:12px;padding:18px}
 .pilar strong{display:block;color:var(--ouro-claro);margin-bottom:4px;font-size:14px}
 .pilar span{color:var(--cinza);font-size:13px}
