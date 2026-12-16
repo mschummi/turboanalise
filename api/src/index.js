@@ -12,6 +12,7 @@ import { analisar, extrairPSI, idsGTM } from './analyze.js';
 // Identificação honesta de robô. Alguns servidores cortam a ligação a quem finge ser Chrome sem o ser.
 const UA = 'Mozilla/5.0 (compatible; TurboAnalise/1.0; +https://analise.turbotrafego.pt)';
 // Segunda identificação, usada só se o site recusar a primeira (5xx, 403 ou ligação cortada).
+const UA_SIMPLES = 'Mozilla/5.0';
 const UA_ALT = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36';
 const TTL = 60 * 60 * 24 * 365; // relatórios ficam 1 ano
 
@@ -71,19 +72,38 @@ async function buscarSite(url, ua = UA) {
   }
 }
 
-// Tenta com a identificação normal e, se o site recusar (ligação cortada, 5xx, 403), com uma segunda.
+// Tenta com a identificação normal e, se o site recusar (ligação cortada, 403, 5xx incluindo os 52x da Cloudflare),
+// com outras identificações, até uma funcionar.
+const RECUSAS = [0, 403, 500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 530];
 async function buscarSiteComRetry(url) {
   const r1 = await buscarSite(url, UA);
-  if (r1.ok || r1.bloqueado || ![0, 403, 500, 502, 503, 504].includes(r1.estado)) return r1;
-  const r2 = await buscarSite(url, UA_ALT);
-  return r2.ok || r2.bloqueado ? r2 : r1;
+  if (r1.ok || r1.bloqueado || !RECUSAS.includes(r1.estado)) return r1;
+  for (const ua of [UA_ALT, UA_SIMPLES]) {
+    const r = await buscarSite(url, ua);
+    if (r.ok || r.bloqueado) return r;
+  }
+  return r1;
+}
+
+// Pedido simples a ficheiros auxiliares (robots.txt, sitemap, llms.txt). Se o site recusar a identificação
+// TurboAnalise, tenta com uma identificação neutra, para não dar falsos "não existe".
+async function pedir(url) {
+  let ultima = null;
+  for (const ua of [UA, UA_SIMPLES]) {
+    try {
+      const r = await comTimeout(fetch(url, { headers: { 'User-Agent': ua }, redirect: 'follow' }), 8000);
+      if (r.status === 404 || r.status === 410 || r.ok) return r;
+      ultima = r;
+    } catch { /* tenta a seguinte */ }
+  }
+  return ultima;
 }
 
 // Lê um ficheiro de texto (robots.txt). Devolve o texto, ou null se não existir ou for uma página HTML.
 async function lerTexto(url) {
   try {
-    const r = await comTimeout(fetch(url, { headers: { 'User-Agent': UA }, redirect: 'follow' }), 8000);
-    if (!r.ok) return null;
+    const r = await pedir(url);
+    if (!r || !r.ok) return null;
     const t = (await r.text()).slice(0, 20000);
     return /<html|<!doctype/i.test(t.slice(0, 500)) ? null : t;
   } catch { return null; }
@@ -91,8 +111,8 @@ async function lerTexto(url) {
 
 async function existe(url) {
   try {
-    const r = await comTimeout(fetch(url, { headers: { 'User-Agent': UA }, redirect: 'follow' }), 8000);
-    if (!r.ok) return false;
+    const r = await pedir(url);
+    if (!r || !r.ok) return false;
     const t = (await r.text()).slice(0, 2000).toLowerCase();
     return !t.includes('<html') || t.includes('<urlset') || t.includes('<sitemapindex');
   } catch { return false; }
@@ -148,7 +168,7 @@ export default {
           return json({ erro: `Este site tem uma proteção ${site.bloqueado} contra acessos automáticos e nem o Google conseguiu abri-lo. Não é possível analisá-lo com a TurboAnálise. Pode analisá-lo à mão em pagespeed.web.dev.` }, 422, h);
         }
       } else if (!site.ok || !site.html) {
-        const motivo = site.estado === 404 ? 'a página não existe (404)' : site.estado ? `o site respondeu com erro ${site.estado}` : 'o site não respondeu';
+        const motivo = site.estado === 404 ? 'a página não existe (404)' : site.estado >= 520 && site.estado <= 530 ? `o servidor do site recusou o acesso automático (erro ${site.estado}, da Cloudflare). Tente o endereço sem www ou volte a tentar daqui a pouco` : site.estado ? `o site respondeu com erro ${site.estado}` : 'o site não respondeu';
         return json({ erro: `Não foi possível abrir o site: ${motivo}. Confirme o endereço.` }, 502, h);
       }
 
