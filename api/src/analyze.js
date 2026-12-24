@@ -105,9 +105,10 @@ const NO_GTM = {
   googleAds: /AW-\d{6,}|__awct|__sp"/,
   tiktok: /analytics\.tiktok\.com|ttq\./,
 };
-function detetar(chave, html, rede, gtm) {
+function detetar(chave, html, rede, gtm, scripts) {
   const d = DET[chave];
   if (d.html.test(html)) return 'html';
+  if (scripts && d.html.test(scripts)) return 'script';
   if (rede && rede.some((u) => d.rede.test(u))) return 'rede';
   if (gtm && NO_GTM[chave] && NO_GTM[chave].test(gtm)) return 'gtm';
   return null;
@@ -115,7 +116,7 @@ function detetar(chave, html, rede, gtm) {
 
 // ---------- PageSpeed ----------
 export function idsGTM(html) {
-  return [...new Set((html || '').match(/GTM-[A-Z0-9]{5,9}/g) || [])].slice(0, 3);
+  return [...new Set(String(html || '').match(/GTM-[A-Z0-9]{5,9}/g) || [])].slice(0, 3);
 }
 
 export function extrairPSI(json) {
@@ -140,7 +141,7 @@ export function extrairPSI(json) {
 }
 
 // ---------- análise ----------
-export function analisar({ url, urlFinal, estado, html, tempoResposta, robotsOk, robotsTxt, llmsOk, sitemapOk, psi, gtm, bloqueado }) {
+export function analisar({ url, urlFinal, estado, html, tempoResposta, robotsOk, robotsTxt, llmsOk, sitemapOk, psi, gtm, bloqueado, scripts }) {
   html = html || '';
   const e = extrair(html);
   const rede = psi?.rede || null;
@@ -149,39 +150,40 @@ export function analisar({ url, urlFinal, estado, html, tempoResposta, robotsOk,
   const hrefs = e.anchors.map((a) => a.href || '').filter(Boolean);
   const checks = [];
   const add = (c) => checks.push(c);
-  const temGTM = !!detetar('gtm', h, rede);
+  const temGTM = !!detetar('gtm', h, rede, null, scripts);
+  const viaScript = (v) => (v === 'script' ? ' Carrega por script do próprio site (normalmente só depois de aceitar os cookies).' : '');
   // Se lemos o contentor do Tag Manager, a ausência é confirmada. Sem contentor nem dados de rede, fica por confirmar.
   const viaGTM = (x) => (x ? 1 : temGTM && !rede && !gtm ? null : 0);
 
   // ===== RASTREAMENTO =====
-  const pixel = detetar('metaPixel', h, rede, gtm);
+  const pixel = detetar('metaPixel', h, rede, gtm, scripts);
   add({ id: 'pixel', cat: 'rastreamento', peso: 5, valor: viaGTM(pixel),
     titulo: 'Meta Pixel (Facebook e Instagram)',
-    ok: pixel === 'html' ? 'Pixel da Meta instalado.' : pixel === 'gtm' ? 'Pixel da Meta ativo, configurado no Google Tag Manager.' : 'Pixel da Meta ativo (confirmado nos pedidos da página).',
+    ok: pixel === 'html' ? 'Pixel da Meta instalado.' : pixel === 'script' ? 'Pixel da Meta instalado.' + viaScript(pixel) : pixel === 'gtm' ? 'Pixel da Meta ativo, configurado no Google Tag Manager.' : 'Pixel da Meta ativo (confirmado nos pedidos da página).',
     falha: temGTM && gtm ? 'O Pixel da Meta não está no site nem no Google Tag Manager publicado.' : 'Não encontrámos o Pixel da Meta.',
     incerto: 'Existe Google Tag Manager, mas não foi possível confirmar se o Pixel da Meta está lá dentro.',
     impacto: 'Sem Pixel, a Meta não sabe quem pediu contacto. Não otimiza para quem converte, não faz remarketing e o custo por lead sobe.',
     solucao: 'Instalar o Pixel e a API de Conversões, com eventos de Lead e Contacto configurados.' });
 
-  const ga4 = detetar('ga4', h, rede, gtm);
+  const ga4 = detetar('ga4', h, rede, gtm, scripts);
   add({ id: 'ga4', cat: 'rastreamento', peso: 3, valor: viaGTM(ga4),
     titulo: 'Google Analytics 4',
-    ok: ga4 === 'gtm' ? 'Google Analytics 4 configurado no Google Tag Manager.' : 'Google Analytics 4 instalado.', falha: 'Não encontrámos o Google Analytics 4.',
+    ok: ga4 === 'gtm' ? 'Google Analytics 4 configurado no Google Tag Manager.' : 'Google Analytics 4 instalado.' + viaScript(ga4), falha: 'Não encontrámos o Google Analytics 4.',
     incerto: 'Existe Google Tag Manager, mas não foi possível confirmar o Google Analytics 4.',
     impacto: 'Sem Analytics não há forma de saber de onde vêm as visitas nem que páginas geram contactos.',
     solucao: 'Configurar o GA4 com eventos de conversão (formulário, WhatsApp, telefone).' });
 
-  const gads = detetar('googleAds', h, rede, gtm);
+  const gads = detetar('googleAds', h, rede, gtm, scripts);
   add({ id: 'gads', cat: 'rastreamento', peso: 3, valor: viaGTM(gads),
     titulo: 'Etiqueta de conversões Google Ads',
-    ok: gads === 'gtm' ? 'Etiqueta do Google Ads configurada no Google Tag Manager.' : 'Etiqueta do Google Ads detetada.', falha: 'Sem etiqueta de conversões do Google Ads.',
+    ok: gads === 'gtm' ? 'Etiqueta do Google Ads configurada no Google Tag Manager.' : 'Etiqueta do Google Ads detetada.' + viaScript(gads), falha: 'Sem etiqueta de conversões do Google Ads.',
     incerto: 'Não foi possível confirmar a etiqueta do Google Ads (pode estar dentro do Tag Manager).',
     impacto: 'O Google Ads não consegue usar licitação inteligente sem saber que pesquisas geraram clientes.',
     solucao: 'Criar conversões no Google Ads e instalar a etiqueta global com acompanhamento de chamadas e formulários.' });
 
   add({ id: 'gtm', cat: 'rastreamento', peso: 1, valor: temGTM ? 1 : 0,
     titulo: 'Google Tag Manager',
-    ok: 'Google Tag Manager instalado. Facilita gerir todas as etiquetas.', falha: 'Sem Google Tag Manager.',
+    ok: 'Google Tag Manager instalado. Facilita gerir todas as etiquetas.' + viaScript(temGTM && !DET.gtm.html.test(h) ? 'script' : null), falha: 'Sem Google Tag Manager.',
     impacto: 'Cada alteração de rastreamento obriga a mexer no código do site, o que atrasa campanhas.',
     solucao: 'Centralizar Pixel, Analytics e Google Ads no Tag Manager.' });
 

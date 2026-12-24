@@ -87,6 +87,24 @@ async function buscarSiteComRetry(url) {
 
 // Pedido simples a ficheiros auxiliares (robots.txt, sitemap, llms.txt). Se o site recusar a identificação
 // TurboAnalise, tenta com uma identificação neutra, para não dar falsos "não existe".
+async function lerScriptsProprios(html, urlBase) {
+  try {
+    const base = new URL(urlBase);
+    const raiz = (h) => h.split('.').slice(-2).join('.');
+    const srcs = [...String(html || '').matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)].map((m) => m[1]);
+    const urls = [];
+    for (const s of srcs) {
+      let x;
+      try { x = new URL(s, base); } catch { continue; }
+      if (!/^https?:$/.test(x.protocol) || raiz(x.hostname) !== raiz(base.hostname)) continue;
+      if (!urls.includes(x.href)) urls.push(x.href);
+      if (urls.length >= 6) break;
+    }
+    const textos = await Promise.all(urls.map((u) => comTimeout(fetch(u, { headers: { 'User-Agent': UA_SIMPLES } }), 8000).then((r) => (r.ok ? r.text() : '')).then((t) => t.slice(0, 600000)).catch(() => '')));
+    return textos.join('\n');
+  } catch { return ''; }
+}
+
 async function pedir(url) {
   let ultima = null;
   for (const ua of [UA, UA_SIMPLES]) {
@@ -173,13 +191,15 @@ export default {
       }
 
       // Lê os contentores públicos do Google Tag Manager para confirmar Pixel, GA4 e Google Ads
+      // Scripts do próprio site (muitos sites só carregam GTM, Pixel e Ads por JavaScript, depois do consentimento de cookies)
+      const scripts = site.bloqueado ? '' : await lerScriptsProprios(site.html, site.urlFinal || url);
       let gtm = null;
-      const ids = idsGTM(site.html || '');
+      const ids = idsGTM((site.html || '') + '\n' + scripts);
       if (ids.length) {
         const textos = await Promise.all(ids.map((id) => comTimeout(fetch('https://www.googletagmanager.com/gtm.js?id=' + id), 10000).then((r) => (r.ok ? r.text() : '')).catch(() => '')));
         gtm = textos.join('\n') || null;
       }
-      const relatorio = analisar({ url, urlFinal: site.urlFinal, estado: site.estado, html: site.html, tempoResposta: site.bloqueado ? null : site.tempoResposta, robotsOk: site.bloqueado ? null : robotsTxt != null, robotsTxt: site.bloqueado ? null : robotsTxt, llmsOk: site.bloqueado ? null : llmsOk, sitemapOk: site.bloqueado ? null : sitemapOk, psi, gtm, bloqueado: !!site.bloqueado });
+      const relatorio = analisar({ url, urlFinal: site.urlFinal, estado: site.estado, html: site.html, tempoResposta: site.bloqueado ? null : site.tempoResposta, robotsOk: site.bloqueado ? null : robotsTxt != null, robotsTxt: site.bloqueado ? null : robotsTxt, llmsOk: site.bloqueado ? null : llmsOk, sitemapOk: site.bloqueado ? null : sitemapOk, psi, gtm, bloqueado: !!site.bloqueado, scripts });
       const id = novoId();
       relatorio.id = id;
       await env.REPORTS.put('r:' + id, JSON.stringify(relatorio), { expirationTtl: TTL, metadata: { dominio: relatorio.dominio, nota: relatorio.nota, data: relatorio.data } });
