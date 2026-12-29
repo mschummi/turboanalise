@@ -572,13 +572,15 @@ const RECUSAS = [0, 403, 500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 
 async function buscarSiteComRetry(url) {
   const r1 = await buscarSite(url, UA);
   if (r1.ok || r1.bloqueado || !RECUSAS.includes(r1.estado)) return r1;
+  const todas = [r1];
   for (const ua of [UA_ALT, UA_SIMPLES]) {
     const r = await buscarSite(url, ua);
     if (r.ok || r.bloqueado) return r;
+    todas.push(r);
   }
   // 403 com todas as identificações: o servidor barra as nossas leituras (por endereço, não por identificação).
   // Tratamos como site protegido, para a análise seguir com os dados do Google.
-  if (r1.estado === 403) return { ...r1, ok: false, bloqueado: 'do servidor', html: '' };
+  if (todas.some((x) => x.estado === 403)) return { ...r1, ok: false, bloqueado: 'do servidor', html: '' };
   return r1;
 }
 
