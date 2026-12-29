@@ -82,6 +82,9 @@ async function buscarSiteComRetry(url) {
     const r = await buscarSite(url, ua);
     if (r.ok || r.bloqueado) return r;
   }
+  // 403 com todas as identificações: o servidor barra as nossas leituras (por endereço, não por identificação).
+  // Tratamos como site protegido, para a análise seguir com os dados do Google.
+  if (r1.estado === 403) return { ...r1, ok: false, bloqueado: 'do servidor', html: '' };
   return r1;
 }
 
